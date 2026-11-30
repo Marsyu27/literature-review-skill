@@ -1,0 +1,24 @@
+{
+  "case_id": "mock-synthetic-example",
+  "_notice": "SYNTHETIC EXAMPLE for interface demonstration only; not a formal case and not real data.",
+  "tables": [
+    {"file": "table1.example.csv", "version": "example", "rows": 18,
+     "fields": [
+       {"column": "dose", "role": "x", "unit": "nM", "used_in": "panel a"},
+       {"column": "response", "role": "y", "unit": "%", "used_in": "panel a"},
+       {"column": "sem", "role": "error", "meaning": "standard error of the mean (declared by mock material)", "used_in": "panel a"},
+       {"column": "cell_line", "role": "series", "used_in": "panel a"}
+     ]},
+    {"file": "table2.example.csv", "version": "example", "rows": 8,
+     "fields": [
+       {"column": "time_h", "role": "x", "unit": "h", "used_in": "panel b"},
+       {"column": "level", "role": "y", "unit": "nM", "used_in": "panel b"},
+       {"column": "condition", "role": "series", "used_in": "panel b"}
+     ]}
+  ],
+  "sample_size": {"declared": "n = 3", "basis": "each dose x cell_line group has 3 rows in table1.example.csv"},
+  "uncertainties": [
+    {"topic": "sem constant within group", "detail": "mock table repeats one sem per group",
+     "handling": "plotted as declared; noted in figure legend text"}
+  ]
+}

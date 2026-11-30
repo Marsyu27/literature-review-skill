@@ -1,0 +1,59 @@
+{
+  "case_id": "mock-synthetic-example",
+  "_notice": "SYNTHETIC EXAMPLE for interface demonstration only; not a formal case.",
+  "storyline": [
+    {"seq": 1, "role": "question",
+     "key_points": [{"id": "K1", "text": "染料废水难生物降解", "on_figure": true,
+       "source": {"file": "materials.mock.md", "section": "sentence 1", "quote": "ExampleDye wastewater resists biodegradation"}}]},
+    {"seq": 2, "role": "method",
+     "key_points": [{"id": "K2", "text": "合成 ExampleCat 并模拟太阳光测试", "on_figure": true,
+       "source": {"file": "materials.mock.md", "section": "sentence 2", "quote": "We synthesized the photocatalyst ExampleCat and evaluated it under simulated sunlight"}}]},
+    {"seq": 3, "role": "result",
+     "key_points": [{"id": "K3", "text": "去除率 92%（60 min）", "on_figure": true,
+       "source": {"file": "materials.mock.md", "section": "sentence 3", "quote": "removed 92 % of ExampleDye within 60 min"}}]},
+    {"seq": 4, "role": "conclusion",
+     "key_points": [{"id": "K4", "text": "ExampleCat 可将染料降解为净水", "on_figure": true,
+       "source": {"file": "materials.mock.md", "section": "sentence 4", "quote": "degrades ExampleDye to clean water"}},
+                    {"id": "K5", "text": "太阳光驱动废水处理的候选材料", "on_figure": false,
+       "source": {"file": "materials.mock.md", "section": "sentence 4", "quote": "a promising candidate for solar-driven wastewater treatment"}}]}
+  ],
+  "entities": [
+    {"id": "E1", "name": "ExampleDye wastewater", "type": "sample",
+     "source": {"file": "materials.mock.md", "section": "sentence 1", "quote": "ExampleDye wastewater resists biodegradation"}},
+    {"id": "E2", "name": "ExampleCat", "type": "material",
+     "source": {"file": "materials.mock.md", "section": "sentence 2", "quote": "the photocatalyst ExampleCat"}},
+    {"id": "E3", "name": "Clean water", "type": "sample",
+     "source": {"file": "materials.mock.md", "section": "sentence 4", "quote": "degrades ExampleDye to clean water"}},
+    {"id": "E4", "name": "Catalyst synthesis", "type": "process",
+     "source": {"file": "materials.mock.md", "section": "sentence 2", "quote": "We synthesized the photocatalyst ExampleCat"}},
+    {"id": "E5", "name": "Simulated sunlight", "type": "process",
+     "source": {"file": "materials.mock.md", "section": "sentence 2", "quote": "evaluated it under simulated sunlight"}},
+    {"id": "E6", "name": "Degradation test", "type": "process",
+     "source": {"file": "materials.mock.md", "section": "sentence 2", "quote": "in a batch degradation test"}}
+  ],
+  "relations": [
+    {"id": "R1", "from": "E2", "to": "E1", "kind": "inhibit",
+     "source": {"file": "materials.mock.md", "section": "sentence 4", "quote": "ExampleCat degrades ExampleDye"}},
+    {"id": "R2", "from": "E1", "to": "E3", "kind": "flow",
+     "source": {"file": "materials.mock.md", "section": "sentence 4", "quote": "degrades ExampleDye to clean water"}},
+    {"id": "R3", "from": "E4", "to": "E5", "kind": "flow",
+     "source": {"file": "materials.mock.md", "section": "sentence 2", "quote": "synthesized ... evaluated it under simulated sunlight"}},
+    {"id": "R4", "from": "E5", "to": "E6", "kind": "flow",
+     "source": {"file": "materials.mock.md", "section": "sentence 2", "quote": "evaluated ... in a batch degradation test"}}
+  ],
+  "data": [
+    {"id": "D1", "subject": "E2", "value": 92, "unit": "%", "condition": "60 min",
+     "source": {"file": "removal.example.csv", "section": "row 'ExampleCat'"}},
+    {"id": "D2", "subject": "control", "value": 12, "unit": "%", "condition": "60 min",
+     "source": {"file": "removal.example.csv", "section": "row 'control'"}}
+  ],
+  "channels": [
+    {"id": "CH1", "channel": "length", "data": ["D1", "D2"], "carrier": "mini bar chart in result panel",
+     "source": {"file": "removal.example.csv", "section": "column 'removal_pct'"}}
+  ],
+  "captions": ["K5: 太阳光驱动废水处理的候选材料（应用前景，进图注）"],
+  "uncertainties": [
+    {"id": "U1", "topic": "replicates", "detail": "mock material gives no replicate count or error bars",
+     "handling": "bars drawn without error bars; absence noted in caption"}
+  ]
+}

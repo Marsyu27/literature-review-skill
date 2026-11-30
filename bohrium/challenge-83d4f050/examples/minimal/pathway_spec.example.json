@@ -1,0 +1,58 @@
+{
+  "_notice": "SYNTHETIC EXAMPLE for interface demonstration only; not a formal case.",
+  "canvas": {"width": 720, "height": 580, "background": "#ffffff"},
+  "panels": [{"label": "A", "x": 12, "y": 26, "font_size": 16}],
+  "lanes": [
+    {"id": "extracellular", "label": "Extracellular", "x": 30, "y": 44, "w": 660, "h": 86,
+     "fill": "#fbfdff", "stroke": "#b6c6d8"},
+    {"id": "membrane", "label": "", "style": "membrane", "x": 30, "y": 130, "w": 660, "h": 28},
+    {"id": "cytosol", "label": "Cytosol", "x": 30, "y": 158, "w": 660, "h": 224,
+     "fill": "#eef4fb", "stroke": "#7a9cc6"},
+    {"id": "nucleus", "label": "Nucleus", "x": 30, "y": 382, "w": 660, "h": 176,
+     "fill": "#f7f3ec", "stroke": "#b09a6a", "dash": true}
+  ],
+  "nodes": [
+    {"id": "lig", "entity_class": "protein", "shape": "ellipse", "label": "ExampleLig",
+     "x": 90, "y": 66, "w": 130, "h": 48, "fill": "#fde9d9", "stroke": "#c46a1b",
+     "font_size": 12, "group": "extracellular", "source_id": "E1"},
+    {"id": "rec", "entity_class": "protein", "shape": "box", "label": "EXAMPLER",
+     "sublabel": "receptor", "x": 300, "y": 116, "w": 130, "h": 56, "transmembrane": true,
+     "value": 512, "stroke": "#2f6f9f", "font_size": 13, "group": "membrane", "source_id": "E2"},
+    {"id": "kin", "entity_class": "protein", "shape": "round", "label": "ExampleK",
+     "sublabel": "kinase", "x": 300, "y": 200, "w": 120, "h": 52, "value": 280,
+     "badge": "+P", "stroke": "#2f6f9f", "font_size": 13, "group": "cytosol", "source_id": "E3"},
+    {"id": "tf_c", "entity_class": "protein", "shape": "round", "label": "ExampleT",
+     "sublabel": "cytosol", "x": 300, "y": 300, "w": 120, "h": 52, "value": 96,
+     "stroke": "#3d8a46", "font_size": 13, "group": "cytosol", "source_id": "E4"},
+    {"id": "tf_n", "entity_class": "protein", "shape": "round", "label": "ExampleT",
+     "sublabel": "nucleus", "x": 300, "y": 420, "w": 120, "h": 52, "value": 96,
+     "stroke": "#3d8a46", "font_size": 13, "group": "nucleus", "source_id": "E4"},
+    {"id": "gene_i", "entity_class": "gene", "shape": "box", "label": "EXAMPLI",
+     "sublabel": "gene", "x": 510, "y": 420, "w": 120, "h": 52,
+     "fill": "#efe6f5", "stroke": "#6b4e9e", "font_size": 13, "group": "nucleus", "source_id": "E5"},
+    {"id": "inh", "entity_class": "protein", "shape": "round", "label": "ExampleI",
+     "sublabel": "inhibitor", "x": 510, "y": 500, "w": 120, "h": 46, "value": 40,
+     "stroke": "#8a3a3a", "font_size": 13, "group": "nucleus", "source_id": "E6"}
+  ],
+  "edges": [
+    {"from": "lig", "to": "rec", "kind": "bind", "evidence": "strong", "source_id": "R1"},
+    {"from": "rec", "to": "kin", "kind": "modify", "mod": "P", "evidence": "strong", "source_id": "R2"},
+    {"from": "kin", "to": "tf_c", "kind": "activate", "evidence": "putative", "source_id": "R3"},
+    {"from": "tf_c", "to": "tf_n", "kind": "translocate", "evidence": "strong", "source_id": "R4"},
+    {"from": "tf_n", "to": "gene_i", "kind": "activate", "evidence": "strong", "source_id": "R5"},
+    {"from": "gene_i", "to": "inh", "kind": "flow", "evidence": "strong", "source_id": "R6"},
+    {"from": "inh", "to": "rec", "kind": "inhibit", "evidence": "uncertain",
+     "route": "arc", "arc": 85, "label": "feedback", "source_id": "R7"}
+  ],
+  "encoding": {
+    "fill_scale": {"label": "Expression (TPM)", "colors": ["#f7fbff", "#08589e"],
+                   "domain": [0, 600], "source_id": "D1"}
+  },
+  "legend": {"x": 44, "y": 180, "title": "Legend", "font_size": 11,
+             "items": [{"kind": "bind", "label": "binding"},
+                        {"kind": "modify", "mod": "P", "label": "phosphorylation"},
+                        {"kind": "activate", "label": "activation"},
+                        {"kind": "activate", "evidence": "putative", "label": "activation (putative)"},
+                        {"kind": "translocate", "label": "translocation"},
+                        {"kind": "inhibit", "evidence": "uncertain", "label": "inhibition (uncertain)"}]}
+}

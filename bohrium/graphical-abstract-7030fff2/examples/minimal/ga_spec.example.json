@@ -1,0 +1,47 @@
+{
+  "_notice": "SYNTHETIC EXAMPLE for interface demonstration only; not a formal case.",
+  "title": "ExampleCat photocatalysis for dye wastewater treatment",
+  "panels": [
+    {"slot": "p1", "seq": 1, "role": "question", "header": "Question",
+     "key_points": ["K1"], "key_point_texts": ["染料废水难生物降解"]},
+    {"slot": "p2", "seq": 2, "role": "method", "header": "Method",
+     "key_points": ["K2"], "key_point_texts": ["合成 ExampleCat", "模拟太阳光下降解测试"]},
+    {"slot": "p3", "seq": 3, "role": "result", "header": "Result",
+     "key_points": ["K3"], "key_point_texts": ["去除率 92%（60 min）"]},
+    {"slot": "p4", "seq": 4, "role": "conclusion", "header": "Conclusion",
+     "key_points": ["K4"], "key_point_texts": ["ExampleCat 将染料降解为净水"]}
+  ],
+  "nodes": [
+    {"id": "dye_q", "shape": "ellipse", "label": "ExampleDye\nwastewater", "x": 62, "y": 300,
+     "w": 180, "h": 70, "fill": "#f3e2e2", "stroke": "#8a3a3a", "font_size": 12, "source_id": "E1"},
+    {"id": "prep", "shape": "round", "label": "ExampleCat\nsynthesis", "x": 356, "y": 150,
+     "w": 180, "h": 56, "fill": "#dceefb", "stroke": "#2f6f9f", "font_size": 12, "source_id": "E4"},
+    {"id": "light", "shape": "box", "label": "Simulated\nsunlight", "x": 356, "y": 300,
+     "w": 180, "h": 56, "fill": "#fde9d9", "stroke": "#c46a1b", "font_size": 12, "source_id": "E5"},
+    {"id": "test", "shape": "round", "label": "Degradation\ntest", "x": 356, "y": 450,
+     "w": 180, "h": 56, "fill": "#ffffff", "stroke": "#333333", "font_size": 12, "source_id": "E6"},
+    {"id": "cat", "shape": "round", "label": "ExampleCat", "x": 990, "y": 130,
+     "w": 130, "h": 48, "fill": "#dceefb", "stroke": "#2f6f9f", "font_size": 12, "source_id": "E2"},
+    {"id": "dye", "shape": "ellipse", "label": "ExampleDye", "x": 940, "y": 320,
+     "w": 110, "h": 50, "fill": "#f3e2e2", "stroke": "#8a3a3a", "font_size": 11, "source_id": "E1"},
+    {"id": "clean", "shape": "ellipse", "label": "Clean water", "x": 1068, "y": 320,
+     "w": 110, "h": 50, "fill": "#e3f0e1", "stroke": "#3d8a46", "font_size": 11, "source_id": "E3"}
+  ],
+  "edges": [
+    {"from": "prep", "to": "light", "kind": "flow", "source_id": "R3"},
+    {"from": "light", "to": "test", "kind": "flow", "source_id": "R4"},
+    {"from": "cat", "to": "dye", "kind": "inhibit", "label": "degrades", "source_id": "R1"},
+    {"from": "dye", "to": "clean", "kind": "flow", "source_id": "R2"}
+  ],
+  "charts": [
+    {"id": "ch1", "x": 642, "y": 170, "w": 218, "h": 260, "unit": "%", "title": "Removal (60 min)",
+     "data": ["D1", "D2"],
+     "items": [{"label": "control", "value": 12, "color": "#4C78A8"},
+                {"label": "ExampleCat", "value": 92, "color": "#F58518"}]}
+  ],
+  "legend": {"x": 40, "y": 636, "items": [
+    {"kind": "flow", "label": "process"},
+    {"kind": "inhibit", "label": "degradation"},
+    {"fill": "#dceefb", "stroke": "#2f6f9f", "label": "photocatalyst"}]},
+  "caption": "Synthetic example GA; removal without replicates (see uncertainty U1)."
+}

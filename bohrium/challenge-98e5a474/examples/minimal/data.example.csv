@@ -1,0 +1,9 @@
+time_h,condition,value
+0,control,2.1
+6,control,2.3
+12,control,2.2
+24,control,2.4
+0,treated,2.0
+6,treated,5.7
+12,treated,9.8
+24,treated,12.5

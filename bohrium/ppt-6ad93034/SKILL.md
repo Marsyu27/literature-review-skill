@@ -1,0 +1,126 @@
+---
+name: academic-deck-studio
+description: >-
+  学术 PPT 生成与编辑：从论文/提纲生成页级骨架（每页一个叙事角色与主张），按指令做内容编辑
+  （压缩、扩写、换受众、换语言，保持术语与数字不变式），从论文图表还原或按数据表重绘图表
+  （明确哪些可重绘、哪些只能引用原图），多轮迭代全程版本可比对、可回退、逐轮 diff，
+  在给定母版/模板约束内排布，产出真可编辑 PPTX（纯标准库构建器）并经 LibreOffice 真实渲染
+  逐页预览检查。适用于组会/开题/答辩/评审等学术演示稿的生成、改写与迭代；
+  不适用于论文精读与文献综述、数据可视化算法本身、学术写作润色、PPT 软件开发。
+  Use when the task is to generate or iteratively edit an editable academic slide deck from a
+  paper or outline, with instruction-driven edits (compress/expand/audience/language), figure
+  restore-or-redraw decisions, version diffs and rollback, template constraints, and real
+  rendered previews.
+---
+
+# academic-deck-studio：可生成、可改写、可回退的学术 PPT
+
+## 1. 用途与适用条件
+
+学术 PPT 的难点是取舍与重排，而迭代场景的难点是"改不坏、说得清、回得去"。本 Skill 覆盖三件事：
+**生成**（论文 → 页级骨架 → 可编辑 PPTX）、**编辑**（按指令压缩/扩写/换受众/换语言，保持术语、
+符号与数字一致）、**迭代**（每轮版本留痕、逐轮 diff、随时回退重跑同一版式）。
+针对典型失败：段落塞满页面、数字按印象取整、占位图或凭空曲线、模板风格被覆盖、
+改一页改坏母版与后续页、导出后字体替换/文字溢出/图片被裁、多轮后说不清哪版是交付版。
+
+**适用**：学术演示稿的生成、指令化改写、图表插入（还原或重绘）、多轮迭代与版本管理。
+**不适用**：论文精读与文献综述、数据可视化算法本身、学术写作润色、PPT 软件开发。
+
+运行环境假定：平台预装 scientific-python（Python 3）、pdf-text-tool、pdf-render-tool、
+office-renderer、font-discovery。核心构建器**仅依赖 Python 3 标准库**；
+LibreOffice 用于真实渲染预览；python-pptx 为可选增强（模板占位符级适配）。
+
+## 2. 铁律（不可违反）
+
+1. **论文即事实**：数字、单位、术语、结论与论文逐字一致；**不按印象取整**；
+   图表要么还原原图要么按源数据表重绘——**禁止占位图与凭空曲线**。
+2. **一页一角色一主张**：每页承担明确的叙事角色（背景/方法/证据/讨论/结论），要点 ≤6 条。
+3. **编辑有不变式**：改写后该页原有数字不得丢失（除非显式删除该要点），**不得出现无来源的新数字**，
+   术语表中的术语不得消失或被改写——`deck_edit.py` 强制检查。
+4. **迭代有账本**：每轮修改保存一个 ledger 版本（v1、v2…），changes.json 记录每轮改了什么、
+   为什么、谁改的；任意两版可 diff，任意旧版可重新构建回退；交付版在 result.json 指明。
+5. **可编辑优先、诚实交付**：真 PPTX + 真实渲染 PDF/逐页 PNG；缺图、位图无法取数、
+   模板槽位不足、字体缺失、页数超限、导出失败分别记录。
+
+## 3. 运行目录约定（Harbor 执行时）
+
+| 路径 | 用途 |
+|-|-|
+| `/input/case.json`、`/input/task.md` | 案例输入与 output_contract，**先读**：受众/时长/页数/模板、生成还是编辑任务 |
+| `/input/` 其余文件 | 论文 PDF、（可能的）模板或起始 deck、数据表、编辑指令 |
+| `/skills/weekly-skill/` | 本 Skill（scripts/、styles/、references/、examples/） |
+| `/app/work/` | 中间件：ppt_ledger.vN.json、edit_ops.json、assets/、各轮 changes 与 diff |
+| `/app/output/` | 交付：deck.pptx、deck.pdf、逐页预览、provenance/changes/versions、result.json |
+
+## 4. 工作流 A：生成（从论文到首版 deck）
+
+1. **读输入定契约**：受众/时长/页数上限/模板要求；pdf-text-tool 抽全文；pdfimages/pdf-render-tool
+   提取论文图表，按 `fig2_p4.png`（编号+页码）命名存入 assets/，防张冠李戴。
+2. **页级台账**：按 references/deck-structure.md 规划页序（每页角色与主张），写
+   `ppt_ledger.v1.json`（schema 见 references/spec-schema.md），校验：
+   `python3 /skills/weekly-skill/scripts/ppt_ledger.py validate --ledger ppt_ledger.v1.json --assets assets/ --report ledger_report.json`
+   （页码证据必填、备注不与页面重复、数字被 data_claims 覆盖、页数与时长匹配）。
+3. **构建**：`python3 /skills/weekly-skill/scripts/pptx_build.py --ledger ppt_ledger.v1.json --style styles/academic_light.json --assets assets/ --out deck.v1.pptx --report build_report.json`
+   （有模板加 `--template`，保留母版/主题）。角色色带、左文右图、页脚证据行、讲稿备注页。
+4. **渲染检查**：`python3 /skills/weekly-skill/scripts/deck_check.py --pptx deck.v1.pptx --ledger ppt_ledger.v1.json --out-prefix deck.v1 --report deck_report.json`
+   结构校验 + LibreOffice 真实转 PDF + 逐页 PNG 预览；逐页核版。
+
+## 5. 工作流 B：编辑与迭代（指令化改写 + 版本管理）
+
+1. **写编辑指令** `edit_ops.json`（references/edit-operations.md）：
+   `move/drop/merge/rewrite` 四类操作；压缩/扩写/换受众/换语言的**文字改写由 Agent 完成**
+   并作为 rewrite 操作的内容，脚本负责应用与检查；`glossary` 登记必须保持一致的术语。
+2. **应用并检查**：
+   `python3 /skills/weekly-skill/scripts/deck_edit.py apply --edits edit_ops.json --assets assets/ --skill-dir /skills/weekly-skill`
+   产出新 ledger 版本（自动重排页序）、changes 记录，并对新版重新全量校验。
+   **数字不变式**（原数字不得丢失、新数字必须登记来源）与**术语一致性**失败即警告。
+3. **重建与渲染**：用新 ledger 重跑 pptx_build + deck_check，得到 deck.v2.pptx 与逐页预览。
+4. **逐轮 diff**：
+   `python3 /skills/weekly-skill/scripts/deck_edit.py diff --a ppt_ledger.v1.json --b ppt_ledger.v2.json --report diff_v1_v2.json`
+   幻灯片级差异（增/删/改、要点数变化、备注是否变化）。
+5. **回退**：任意旧版 ledger 直接重跑工作流 A 第 3–4 步即恢复该版 deck——版式确定性保证
+   同一 ledger 产出同一 deck。交付时在 result.json 指明交付版本号。
+
+## 6. 图表插入：还原还是重绘（references/figure-restore.md）
+
+| 图中信息 | 处置 |
+|-|-|
+| 实验数据图且源数据表可得 | **可重绘**：按数据表重绘（可统一样式），图注注明 redrawn from Table X + 原图编号 |
+| 实验数据图但无源数据（位图无法取数） | **只能引用原图**：pdfimages 提取或整页渲染裁剪，禁止目测取数重画 |
+| 示意图/机制图 | 只能引用原图并注明 schematic；不得当实验数据展示 |
+| 公式 | 原文为图片则按图片嵌入并注明；不凭记忆重打 |
+
+## 7. 异常处理
+
+| 异常 | 处置 |
+|-|-|
+| 论文缺图/图提取失败 | 整页渲染裁剪 + 注明来源页；加密 PDF 直接 partial 说明 |
+| 位图无法取数 | 只引用原图；重绘请求登记 uncertainty 并说明拒绝理由 |
+| 编辑后数字丢失/出现新数字 | deck_edit 警告逐条列出；确认取舍或补充来源后再重建 |
+| 模板槽位不足/结构特殊 | 保留模板主题，内容文本框排布并记录降级原因 |
+| 字体缺失 | font-discovery 查替代并记录；PPTX 保留原字体声明 |
+| 页数超限 | merge/drop 压到上限内，被压内容移 backup；取舍写 changes.json |
+| 导出失败（无 LibreOffice） | 交付 PPTX + render_failed 报告；不伪造预览 |
+| 多轮后版本混乱 | versions 清单 + 逐轮 diff + result.json 指明交付版 |
+
+## 8. 输入输出速查
+
+| 项 | 内容 |
+|-|-|
+| 输入 | case.json、task.md、论文 PDF、（可选）模板/起始 deck、数据表、编辑指令 |
+| 中间件 | ppt_ledger.vN.json、edit_ops.json、assets/、changes/diff/validation 报告 |
+| 输出 | deck.vN.pptx、deck.vN.pdf、逐页预览、provenance.json、versions/ 记录、result.json |
+
+## 9. 最小调用示例
+
+`examples/minimal/`：**合成示例**（明确标注，非正式案例）：虚构短文 → v1 六页 deck →
+一轮编辑（合并两页结果 + 换受众改写，数字/术语不变式通过）→ v2 deck + diff 记录。
+附完整命令序列与异常自测。
+
+## 10. 维护信息
+
+- 版本 1.0.0（2026-11，Playground 周赛提交版）。依赖：Python ≥3.8 标准库；
+  LibreOffice（office-renderer）用于真实渲染；python-pptx 为可选增强。
+- 复用：styles/ 主题、edit-operations 规范、页面骨架、检查脚本可直接复用。
+- 已知边界：文字改写的语言质量由 Agent 负责，脚本保证结构与不变式；stdlib 构建器
+  对任意模板做主题级（非占位符级）适配，占位符级需 python-pptx。

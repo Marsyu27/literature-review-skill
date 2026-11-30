@@ -1,0 +1,18 @@
+{
+  "_notice": "Single-column journal preset: 85 mm width (3.35 in), >=5 pt final text, >=0.5 pt strokes.",
+  "font": "Arial",
+  "size": [3.35, 2.4],
+  "dpi": 600,
+  "legend_fontsize": 6,
+  "hide_spines": ["top", "right"],
+  "rcparams": {
+    "axes.linewidth": 0.7,
+    "lines.linewidth": 1.2,
+    "font.size": 7,
+    "axes.labelsize": 8,
+    "xtick.labelsize": 7,
+    "ytick.labelsize": 7,
+    "xtick.major.width": 0.7,
+    "ytick.major.width": 0.7
+  }
+}

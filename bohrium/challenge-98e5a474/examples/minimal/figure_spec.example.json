@@ -1,0 +1,34 @@
+{
+  "_notice": "SYNTHETIC EXAMPLE for interface demonstration only; not a formal case.",
+  "canvas": {"width": 673, "height": 380, "background": "#ffffff"},
+  "panels": [{"label": "A", "x": 12, "y": 26, "font_size": 16}],
+  "lanes": [
+    {"id": "cytosol", "label": "Cytosol", "x": 30, "y": 60, "w": 360, "h": 280,
+     "fill": "#eef4fb", "stroke": "#7a9cc6", "dash": false},
+    {"id": "nucleus", "label": "Nucleus", "x": 420, "y": 60, "w": 220, "h": 280,
+     "fill": "#f7f3ec", "stroke": "#b09a6a", "dash": true}
+  ],
+  "nodes": [
+    {"id": "lig", "shape": "ellipse", "label": "ExampleLigand", "x": 55, "y": 95, "w": 130, "h": 50,
+     "fill": "#fde9d9", "stroke": "#c46a1b", "font_size": 12, "group": "cytosol", "source_id": "E1"},
+    {"id": "rec", "shape": "box", "label": "ExampleR", "sublabel": "receptor", "x": 230, "y": 95, "w": 120, "h": 54,
+     "fill": "#dceefb", "stroke": "#2f6f9f", "font_size": 13, "group": "cytosol", "source_id": "E2"},
+    {"id": "kin", "shape": "round", "label": "ExampleK", "sublabel": "kinase", "x": 230, "y": 220, "w": 120, "h": 54,
+     "fill": "#dceefb", "stroke": "#2f6f9f", "font_size": 13, "group": "cytosol", "source_id": "E3"},
+    {"id": "tf_c", "shape": "round", "label": "ExampleT", "sublabel": "cytosol", "x": 55, "y": 280, "w": 120, "h": 50,
+     "fill": "#e3f0e1", "stroke": "#3d8a46", "font_size": 13, "group": "cytosol", "source_id": "E4"},
+    {"id": "tf_n", "shape": "round", "label": "ExampleT", "sublabel": "nucleus", "x": 470, "y": 280, "w": 120, "h": 50,
+     "fill": "#e3f0e1", "stroke": "#3d8a46", "font_size": 13, "group": "nucleus", "source_id": "E4"}
+  ],
+  "edges": [
+    {"from": "lig", "to": "rec", "kind": "bind", "source_id": "R1"},
+    {"from": "rec", "to": "kin", "kind": "activate", "route": "elbow", "source_id": "R2"},
+    {"from": "kin", "to": "tf_c", "kind": "inhibit", "source_id": "R3"},
+    {"from": "tf_c", "to": "tf_n", "kind": "translocate", "label": "import", "source_id": "R4"}
+  ],
+  "legend": {"x": 460, "y": 90, "title": "Legend", "font_size": 11,
+             "items": [{"kind": "bind", "label": "binding"},
+                        {"kind": "activate", "label": "activation"},
+                        {"kind": "inhibit", "label": "inhibition"},
+                        {"kind": "translocate", "label": "translocation"}]}
+}

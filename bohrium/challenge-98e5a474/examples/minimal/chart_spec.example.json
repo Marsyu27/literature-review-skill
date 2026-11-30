@@ -1,0 +1,13 @@
+{
+  "_notice": "SYNTHETIC EXAMPLE for interface demonstration only; not a formal case.",
+  "chart": "line",
+  "x": "time_h",
+  "y": "value",
+  "series": "condition",
+  "x_label": "Time (h)",
+  "y_label": "ExampleK level (nM)",
+  "figsize": [3.5, 2.6],
+  "font": "Arial",
+  "dpi": 600,
+  "source": {"file": "data.example.csv", "note": "synthetic demonstration data"}
+}

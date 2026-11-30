@@ -1,0 +1,133 @@
+{
+  "case_id": "mock-synthetic-example",
+  "_notice": "SYNTHETIC EXAMPLE for interface demonstration only; not a formal case.",
+  "meta": {
+    "title": "ExampleCat 光催化降解染料废水",
+    "subtitle": "Example Group（合成示例）",
+    "venue": "Project review",
+    "minutes": 8,
+    "date": "2026-11-30",
+    "goal": {
+      "statement": "让评委认可 ExampleCat 太阳能驱动降解路线的有效性",
+      "success_criteria": ["核心主张（92% vs 12%）有证据页支撑且强度标注匹配",
+                            "能当场回答对照充分性与循环稳定性的追问"]
+    },
+    "audience": {
+      "type": "reviewers",
+      "prior_knowledge": "光催化与水处理领域专家",
+      "concerns": ["对照是否充分", "循环稳定性证据强度", "是否真降解而非吸附"]
+    },
+    "contribution": "ExampleCat 在模拟太阳光下 60 min 去除 92% ExampleDye（对照 12%），3 次循环保持 88%"
+  },
+  "slides": [
+    {"seq": 1, "role": "title", "title": "ExampleCat 光催化降解染料废水",
+     "subtitle": "Example Group（合成示例）",
+     "notes": "开场：染料废水难降解是老问题，今天汇报一条太阳能驱动的降解路线及其证据。"},
+    {"seq": 2, "role": "background", "title": "现有吸附法只转移污染物，缺降解路线",
+     "bullets": [
+       {"text": "ExampleDye 抗生物降解，是常见纺织污染物", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 2, "quote": "ExampleDye is a common textile pollutant"}},
+       {"text": "现有吸附法只转移污染物、并不降解", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 2, "quote": "adsorption methods transfer the pollutant rather than degrade it"}},
+       {"text": "缺一条太阳能驱动的光催化路线", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 2, "quote": "A solar-driven photocatalytic route is missing"}}],
+     "takeaway": "缺口：太阳能驱动的\"降解\"路线",
+     "notes": "过渡：评审熟悉背景，30 秒落到缺口。强调：转移≠降解。备答：吸附法细节→paper p.2。"},
+    {"seq": 3, "role": "methods", "title": "溶胶-凝胶法制备 ExampleCat 并做批量降解测试",
+     "bullets": [
+       {"text": "溶胶-凝胶路线合成 ExampleCat", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 3, "quote": "prepared by a sol-gel route"}},
+       {"text": "50 mL、20 mg/L 染料溶液，催化剂 0.5 g/L", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 3, "quote": "50 mL of 20 mg/L ExampleDye solution with 0.5 g/L catalyst"}},
+       {"text": "300 W 氙灯模拟太阳光", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 3, "quote": "under a 300 W Xe lamp"}}],
+     "data_claims": [
+       {"text": "50 mL", "source": {"file": "paper.mock.md", "page": 3, "quote": "50 mL of 20 mg/L"}},
+       {"text": "20 mg/L", "source": {"file": "paper.mock.md", "page": 3, "quote": "20 mg/L ExampleDye solution"}},
+       {"text": "0.5 g/L", "source": {"file": "paper.mock.md", "page": 3, "quote": "0.5 g/L catalyst"}},
+       {"text": "300 W", "source": {"file": "paper.mock.md", "page": 3, "quote": "300 W Xe lamp"}}],
+     "takeaway": "方法常规、条件对标太阳光，结果可复核",
+     "notes": "过渡：方法一页带过，重点在结果。强调：0.5 g/L、300 W 氙灯两个条件。备答：灯谱细节→p.3 未提供，如实说明。"},
+    {"seq": 4, "role": "results", "title": "ExampleCat 60 min 去除 92%（对照 12%），3 次循环保持 88%",
+     "strength": "strong",
+     "bullets": [
+       {"text": "60 min 去除率 92%，对照仅 12%", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 4, "quote": "Removal reached 92 % at 60 min for ExampleCat versus 12 %"}},
+       {"text": "三次重复 SD < 3%", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 4, "quote": "three replicates, SD < 3 %"}},
+       {"text": "矿化产物为净水，3 次循环保持 88%", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal after 3 reuse cycles"}}],
+     "figures": [
+       {"file": "fig1_p4.png", "caption": "Fig. 1 | Removal vs time (%)（合成示例图）",
+        "source": {"file": "paper.mock.md", "page": 4, "figure": "Figure 1", "kind": "measurement"}}],
+     "data_claims": [
+       {"text": "92 %", "source": {"file": "paper.mock.md", "page": 4, "quote": "Removal reached 92 %"}},
+       {"text": "12 %", "source": {"file": "paper.mock.md", "page": 4, "quote": "versus 12 %"}},
+       {"text": "60 min", "source": {"file": "paper.mock.md", "page": 4, "quote": "at 60 min"}},
+       {"text": "SD < 3 %", "source": {"file": "paper.mock.md", "page": 4, "quote": "SD < 3 %"}},
+       {"text": "88 %", "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal"}},
+       {"text": "3 cycles", "source": {"file": "paper.mock.md", "page": 5, "quote": "3 reuse cycles"}}],
+     "takeaway": "高效、可重复、真降解（强度：strong，三次重复支撑）",
+     "notes": "过渡：这是全场核心页，放慢。强调：92% vs 12%、三次重复 SD<3%、循环 88%。备答：对照充分性→见问答 Q1，备用页 6。"},
+    {"seq": 5, "role": "conclusion", "title": "ExampleCat 提供了一条太阳能驱动的降解路线",
+     "strength": "moderate",
+     "bullets": [
+       {"text": "模拟太阳光下高效降解（92%，60 min）", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 1, "quote": "removed 92 % of ExampleDye within 60 min"}},
+       {"text": "3 次循环保持 88%，具备重复使用潜力", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal after 3 reuse cycles"}}],
+     "data_claims": [
+       {"text": "92 %", "source": {"file": "paper.mock.md", "page": 1, "quote": "removed 92 %"}},
+       {"text": "60 min", "source": {"file": "paper.mock.md", "page": 1, "quote": "within 60 min"}},
+       {"text": "88 %", "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal"}}],
+     "takeaway": "路线成立（moderate：长周期稳定性未涉及，见 U1）",
+     "notes": "收尾：回扣缺口——从\"转移\"到\"降解\"。强调：路线层面结论标 moderate，因为长周期稳定性未验证（U1）。备答：放大与长周期→下一步工作，如实说明。"},
+    {"seq": 6, "role": "backup", "title": "补充：对照设置与循环数据细节",
+     "bullets": [
+       {"text": "空白对照：无催化剂、同光照，60 min 去除 12%", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 4, "quote": "versus 12 % without catalyst"}},
+       {"text": "三次重复 SD < 3%", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 4, "quote": "three replicates, SD < 3 %"}},
+       {"text": "循环条件：3 次，保持 88%", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal after 3 reuse cycles"}}],
+     "data_claims": [
+       {"text": "12 %", "source": {"file": "paper.mock.md", "page": 4, "quote": "versus 12 %"}},
+       {"text": "60 min", "source": {"file": "paper.mock.md", "page": 4, "quote": "at 60 min"}},
+       {"text": "88 %", "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 %"}},
+       {"text": "3 cycles", "source": {"file": "paper.mock.md", "page": 5, "quote": "3 reuse cycles"}}],
+     "notes": "仅在被追问对照充分性或循环稳定性细节时翻到此页（对应 Q1、Q4）。"}
+  ],
+  "qa": [
+    {"id": "Q1", "category": "control",
+     "question": "只有空白对照，对照是否充分？",
+     "answer_points": [
+       {"text": "空白对照同光照 60 min 仅去除 12%（paper.mock.md p.4）",
+        "source": {"file": "paper.mock.md", "page": 4, "quote": "versus 12 % without catalyst"}},
+       {"text": "三次重复 SD < 3%（paper.mock.md p.4）",
+        "source": {"file": "paper.mock.md", "page": 4, "quote": "three replicates, SD < 3 %"}}],
+     "backup_slide": 6},
+    {"id": "Q2", "category": "mechanism",
+     "question": "去除是光催化降解还是吸附？",
+     "answer_points": [
+       {"text": "矿化产物为净水（paper.mock.md p.5），说明是降解而非吸附转移",
+        "source": {"file": "paper.mock.md", "page": 5, "quote": "The mineralized product is clean water"}}],
+     "backup_slide": null},
+    {"id": "Q3", "category": "data",
+     "question": "92% 这个数字怎么来的？",
+     "answer_points": [
+       {"text": "Fig. 1 动力学曲线 60 min 读数（paper.mock.md p.4），三次重复 SD < 3%",
+        "source": {"file": "paper.mock.md", "page": 4, "quote": "Removal reached 92 % at 60 min"}}],
+     "backup_slide": null},
+    {"id": "Q4", "category": "limitation",
+     "question": "催化剂能重复使用多少次？长周期稳定性如何？",
+     "answer_points": [
+       {"text": "本文验证 3 次循环保持 88%（paper.mock.md p.5）；更长周期未涉及，是下一步工作",
+        "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal after 3 reuse cycles"}}],
+     "backup_slide": 6}
+  ],
+  "uncertainties": [
+    {"id": "U1", "topic": "long-term stability",
+     "detail": "mock paper only reports 3 reuse cycles; long-term stability unknown",
+     "handling": "conclusion strength set to moderate; stated in Q4 answer and slide 5 notes"}
+  ]
+}

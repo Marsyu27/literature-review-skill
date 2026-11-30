@@ -1,0 +1,16 @@
+{
+  "_notice": "SYNTHETIC EXAMPLE for interface demonstration only; not a formal case.",
+  "figure": {"style": "journal_double_column", "size": [7.0, 2.8], "dpi": 600, "font": "Arial"},
+  "panels": [
+    {"label": "a", "chart": "grouped_bar", "data": "table1.example.csv",
+     "x": "dose", "y": "response", "series": "cell_line", "error": "sem",
+     "x_label": "Dose (nM)", "y_label": "Response (%)",
+     "colors": {"LineA": "#4C78A8", "LineB": "#F58518"},
+     "n_note": "n = 3",
+     "significance": [{"x1": "0", "x2": "100", "stars": "**"}]},
+    {"label": "b", "chart": "line", "data": "table2.example.csv",
+     "x": "time_h", "y": "level", "series": "condition",
+     "x_label": "Time (h)", "y_label": "Level (nM)",
+     "colors": {"control": "#4C78A8", "treated": "#F58518"}}
+  ]
+}

@@ -1,0 +1,342 @@
+{
+  "_notice": "SYNTHETIC EXAMPLE for interface demonstration only; not a formal case.",
+  "canvas": {
+    "width": 820,
+    "height": 470,
+    "background": "#ffffff"
+  },
+  "panels": [
+    {
+      "label": "A",
+      "x": 12,
+      "y": 24,
+      "font_size": 16
+    }
+  ],
+  "nodes": [
+    {
+      "id": "C101",
+      "shape": "box",
+      "label": "Controller",
+      "sublabel": "C-101",
+      "x": 120,
+      "y": 34,
+      "w": 130,
+      "h": 44,
+      "fill": "#eef2f7",
+      "stroke": "#2f6f9f",
+      "ports": [
+        {
+          "id": "in",
+          "side": "E",
+          "offset": 0.5
+        },
+        {
+          "id": "out",
+          "side": "S",
+          "offset": 0.5
+        }
+      ],
+      "source_id": "C101"
+    },
+    {
+      "id": "H101",
+      "shape": "box",
+      "label": "Heater",
+      "sublabel": "H-101",
+      "x": 400,
+      "y": 34,
+      "w": 120,
+      "h": 44,
+      "fill": "#fde9d9",
+      "stroke": "#c46a1b",
+      "ports": [
+        {
+          "id": "out",
+          "side": "S",
+          "offset": 0.5
+        }
+      ],
+      "source_id": "H101"
+    },
+    {
+      "id": "T101",
+      "shape": "cylinder",
+      "label": "Feed Tank",
+      "sublabel": "T-101 · 5 L",
+      "step": 1,
+      "x": 40,
+      "y": 150,
+      "w": 110,
+      "h": 92,
+      "fill": "#dceefb",
+      "stroke": "#2f6f9f",
+      "ports": [
+        {
+          "id": "out",
+          "side": "E",
+          "offset": 0.5
+        }
+      ],
+      "source_id": "T101"
+    },
+    {
+      "id": "P101",
+      "shape": "round",
+      "label": "Pump",
+      "sublabel": "P-101",
+      "step": 2,
+      "x": 220,
+      "y": 168,
+      "w": 100,
+      "h": 56,
+      "fill": "#ffffff",
+      "stroke": "#333333",
+      "ports": [
+        {
+          "id": "in",
+          "side": "W",
+          "offset": 0.5
+        },
+        {
+          "id": "out",
+          "side": "E",
+          "offset": 0.5
+        },
+        {
+          "id": "ctrl",
+          "side": "N",
+          "offset": 0.5
+        }
+      ],
+      "source_id": "P101"
+    },
+    {
+      "id": "R101",
+      "shape": "cylinder",
+      "label": "Reactor",
+      "sublabel": "R-101 · 2 L",
+      "step": 3,
+      "x": 400,
+      "y": 140,
+      "w": 120,
+      "h": 110,
+      "fill": "#dceefb",
+      "stroke": "#2f6f9f",
+      "ports": [
+        {
+          "id": "in",
+          "side": "W",
+          "offset": 0.45,
+          "name": "feed"
+        },
+        {
+          "id": "heat",
+          "side": "N",
+          "offset": 0.5
+        },
+        {
+          "id": "sensor",
+          "side": "N",
+          "offset": 0.18,
+          "name": "T"
+        },
+        {
+          "id": "out",
+          "side": "E",
+          "offset": 0.5
+        }
+      ],
+      "source_id": "R101"
+    },
+    {
+      "id": "S101",
+      "shape": "round",
+      "label": "Separator",
+      "sublabel": "S-101",
+      "step": 4,
+      "x": 590,
+      "y": 160,
+      "w": 110,
+      "h": 60,
+      "fill": "#ffffff",
+      "stroke": "#333333",
+      "ports": [
+        {
+          "id": "in",
+          "side": "W",
+          "offset": 0.5
+        },
+        {
+          "id": "product",
+          "side": "E",
+          "offset": 0.5
+        },
+        {
+          "id": "residue",
+          "side": "S",
+          "offset": 0.3
+        },
+        {
+          "id": "waste",
+          "side": "S",
+          "offset": 0.72
+        }
+      ],
+      "source_id": "S101"
+    },
+    {
+      "id": "T102",
+      "shape": "cylinder",
+      "label": "Product",
+      "sublabel": "T-102",
+      "x": 690,
+      "y": 300,
+      "w": 110,
+      "h": 84,
+      "fill": "#e3f0e1",
+      "stroke": "#3d8a46",
+      "ports": [
+        {
+          "id": "in",
+          "side": "N",
+          "offset": 0.5
+        }
+      ],
+      "source_id": "T102"
+    },
+    {
+      "id": "W901",
+      "shape": "box",
+      "label": "Waste",
+      "sublabel": "W-901",
+      "x": 540,
+      "y": 316,
+      "w": 100,
+      "h": 52,
+      "fill": "#f3e2e2",
+      "stroke": "#8a3a3a",
+      "ports": [
+        {
+          "id": "in",
+          "side": "N",
+          "offset": 0.5
+        }
+      ],
+      "source_id": "W901"
+    }
+  ],
+  "edges": [
+    {
+      "from": "T101",
+      "to": "P101",
+      "from_port": "T101.out",
+      "to_port": "P101.in",
+      "medium": "material",
+      "role": "main",
+      "label": "feed",
+      "source_id": "C1"
+    },
+    {
+      "from": "P101",
+      "to": "R101",
+      "from_port": "P101.out",
+      "to_port": "R101.in",
+      "medium": "material",
+      "role": "main",
+      "source_id": "C2"
+    },
+    {
+      "from": "H101",
+      "to": "R101",
+      "from_port": "H101.out",
+      "to_port": "R101.heat",
+      "medium": "energy",
+      "role": "utility",
+      "label": "80 °C",
+      "source_id": "C3"
+    },
+    {
+      "from": "R101",
+      "to": "S101",
+      "from_port": "R101.out",
+      "to_port": "S101.in",
+      "medium": "material",
+      "role": "main",
+      "source_id": "C4"
+    },
+    {
+      "from": "S101",
+      "to": "T102",
+      "from_port": "S101.product",
+      "to_port": "T102.in",
+      "medium": "material",
+      "role": "main",
+      "source_id": "C5"
+    },
+    {
+      "from": "S101",
+      "to": "W901",
+      "from_port": "S101.waste",
+      "to_port": "W901.in",
+      "medium": "material",
+      "role": "waste",
+      "source_id": "C6"
+    },
+    {
+      "from": "S101",
+      "to": "R101",
+      "from_port": "S101.residue",
+      "to_port": "R101.in",
+      "medium": "material",
+      "role": "recycle",
+      "route": "arc",
+      "arc": -115,
+      "label": "recycle",
+      "source_id": "C7"
+    },
+    {
+      "from": "R101",
+      "to": "C101",
+      "from_port": "R101.sensor",
+      "to_port": "C101.in",
+      "medium": "information",
+      "role": "main",
+      "source_id": "C8"
+    },
+    {
+      "from": "C101",
+      "to": "P101",
+      "from_port": "C101.out",
+      "to_port": "P101.ctrl",
+      "medium": "information",
+      "role": "main",
+      "label": "flow control",
+      "source_id": "C9"
+    }
+  ],
+  "legend": {
+    "x": 40,
+    "y": 336,
+    "title": "Legend",
+    "font_size": 11,
+    "items": [
+      {
+        "medium": "material",
+        "label": "material flow"
+      },
+      {
+        "medium": "energy",
+        "label": "energy"
+      },
+      {
+        "medium": "information",
+        "label": "control signal"
+      },
+      {
+        "kind": "step",
+        "label": "step no. = text order"
+      }
+    ]
+  }
+}

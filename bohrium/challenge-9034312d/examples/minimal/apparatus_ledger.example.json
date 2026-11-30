@@ -1,0 +1,80 @@
+{
+  "case_id": "mock-synthetic-example",
+  "_notice": "SYNTHETIC EXAMPLE for interface demonstration only; not a formal case.",
+  "parts": [
+    {"id": "T101", "name": "Feed Tank", "type": "tank", "index": 101, "params": {"volume": "5 L"},
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "a feed tank T-101 (5 L)"}},
+    {"id": "P101", "name": "Pump", "type": "pump", "index": 101,
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "a pump P-101"}},
+    {"id": "R101", "name": "Reactor", "type": "reactor", "index": 101,
+     "params": {"volume": "2 L", "temperature": "80 °C"},
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "a jacketed reactor R-101 (2 L, heated to 80 °C by heater H-101)"}},
+    {"id": "S101", "name": "Separator", "type": "separator", "index": 101,
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "a separator S-101"}},
+    {"id": "T102", "name": "Product Tank", "type": "tank", "index": 102,
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "delivers product to tank T-102"}},
+    {"id": "W901", "name": "Waste Bottle", "type": "sink", "index": 901,
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "waste to the waste bottle W-901"}},
+    {"id": "H101", "name": "Heater", "type": "heater", "index": 101,
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "heated to 80 °C by heater H-101"}},
+    {"id": "C101", "name": "Controller", "type": "controller", "index": 101,
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "the controller C-101"}}
+  ],
+  "ports": [
+    {"id": "T101.out", "part": "T101", "name": "out", "direction": "out", "medium": "material"},
+    {"id": "P101.in", "part": "P101", "name": "suction", "direction": "in", "medium": "material"},
+    {"id": "P101.out", "part": "P101", "name": "discharge", "direction": "out", "medium": "material"},
+    {"id": "P101.ctrl", "part": "P101", "name": "ctrl", "direction": "in", "medium": "information"},
+    {"id": "R101.in", "part": "R101", "name": "feed", "direction": "in", "medium": "material", "manifold": true},
+    {"id": "R101.heat", "part": "R101", "name": "jacket", "direction": "in", "medium": "energy"},
+    {"id": "R101.out", "part": "R101", "name": "effluent", "direction": "out", "medium": "material"},
+    {"id": "R101.sensor", "part": "R101", "name": "T-sensor", "direction": "out", "medium": "information"},
+    {"id": "S101.in", "part": "S101", "name": "inlet", "direction": "in", "medium": "material"},
+    {"id": "S101.product", "part": "S101", "name": "product", "direction": "out", "medium": "material"},
+    {"id": "S101.residue", "part": "S101", "name": "residue", "direction": "out", "medium": "material"},
+    {"id": "S101.waste", "part": "S101", "name": "waste", "direction": "out", "medium": "material"},
+    {"id": "T102.in", "part": "T102", "name": "in", "direction": "in", "medium": "material"},
+    {"id": "W901.in", "part": "W901", "name": "in", "direction": "in", "medium": "material"},
+    {"id": "H101.out", "part": "H101", "name": "heat", "direction": "out", "medium": "energy"},
+    {"id": "C101.in", "part": "C101", "name": "signal", "direction": "in", "medium": "information"},
+    {"id": "C101.out", "part": "C101", "name": "cmd", "direction": "out", "medium": "information"}
+  ],
+  "connections": [
+    {"id": "C1", "from_port": "T101.out", "to_port": "P101.in", "medium": "material", "role": "main",
+     "label": "feed", "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "Feed flows from T-101 through P-101 into R-101"}},
+    {"id": "C2", "from_port": "P101.out", "to_port": "R101.in", "medium": "material", "role": "main",
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "Feed flows from T-101 through P-101 into R-101"}},
+    {"id": "C3", "from_port": "H101.out", "to_port": "R101.heat", "medium": "energy", "role": "utility",
+     "label": "80 °C", "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "heated to 80 °C by heater H-101"}},
+    {"id": "C4", "from_port": "R101.out", "to_port": "S101.in", "medium": "material", "role": "main",
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "the effluent passes to S-101"}},
+    {"id": "C5", "from_port": "S101.product", "to_port": "T102.in", "medium": "material", "role": "main",
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "delivers product to tank T-102"}},
+    {"id": "C6", "from_port": "S101.waste", "to_port": "W901.in", "medium": "material", "role": "waste",
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "waste to the waste bottle W-901"}},
+    {"id": "C7", "from_port": "S101.residue", "to_port": "R101.in", "medium": "material", "role": "recycle",
+     "label": "recycle", "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "The residue of S-101 is recycled to the feed port of R-101"}},
+    {"id": "C8", "from_port": "R101.sensor", "to_port": "C101.in", "medium": "information", "role": "main",
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "A temperature sensor on R-101 signals the controller C-101"}},
+    {"id": "C9", "from_port": "C101.out", "to_port": "P101.ctrl", "medium": "information", "role": "main",
+     "label": "flow control", "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "which adjusts the flow of P-101"}}
+  ],
+  "steps": [
+    {"id": "S1", "seq": 1, "kind": "action", "action": "Charge the feed stock to tank T-101", "parts": ["T101"],
+     "source": {"file": "materials.mock.md", "section": "Procedure", "quote": "(1) Charge the feed stock to tank T-101"}},
+    {"id": "S2", "seq": 2, "kind": "action", "action": "Pump the feed to reactor R-101 via pump P-101", "parts": ["P101", "R101"],
+     "source": {"file": "materials.mock.md", "section": "Procedure", "quote": "(2) Pump the feed to reactor R-101 via pump P-101"}},
+    {"id": "S3", "seq": 3, "kind": "action", "action": "Heat R-101 to 80 °C and hold", "parts": ["R101", "H101"],
+     "source": {"file": "materials.mock.md", "section": "Procedure", "quote": "(3) Heat R-101 to 80 °C and hold for the reaction"}},
+    {"id": "S4", "seq": 4, "kind": "loop-back", "action": "Separate in S-101 and recycle residue to R-101", "back_to": 2, "parts": ["S101", "R101"],
+     "source": {"file": "materials.mock.md", "section": "Procedure", "quote": "(4) Separate the effluent in S-101 and recycle the residue to R-101"}}
+  ],
+  "constraints": [
+    {"id": "C1", "kind": "export", "detail": "PDF + PNG 300 dpi; editable SVG source",
+     "source": {"file": "case.mock.json", "section": "output_contract"}}
+  ],
+  "uncertainties": [
+    {"id": "U1", "topic": "pump rating", "detail": "mock material gives no pump power rating",
+     "handling": "excluded from the drawing; no parameter invented"}
+  ]
+}

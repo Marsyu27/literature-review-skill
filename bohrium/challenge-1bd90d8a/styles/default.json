@@ -1,0 +1,18 @@
+{
+  "_notice": "Reusable style preset. rcparams are matplotlib rcParams; see references/spec-schema.md.",
+  "font": "Arial",
+  "size": [3.5, 2.6],
+  "dpi": 600,
+  "legend_fontsize": 7,
+  "hide_spines": ["top", "right"],
+  "rcparams": {
+    "axes.linewidth": 0.8,
+    "lines.linewidth": 1.5,
+    "font.size": 8,
+    "axes.labelsize": 9,
+    "xtick.labelsize": 8,
+    "ytick.labelsize": 8,
+    "xtick.major.width": 0.8,
+    "ytick.major.width": 0.8
+  }
+}

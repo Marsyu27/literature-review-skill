@@ -1,0 +1,36 @@
+{
+  "case_id": "mock-synthetic-example",
+  "_notice": "SYNTHETIC EXAMPLE for interface demonstration only; not a formal case and not real biology.",
+  "entities": [
+    {"id": "E1", "name": "ExampleLigand", "type": "ligand",
+     "source": {"file": "materials.mock.md", "section": "paragraph 1", "quote": "ExampleLigand binds ExampleR"}},
+    {"id": "E2", "name": "ExampleR", "type": "receptor",
+     "source": {"file": "materials.mock.md", "section": "paragraph 1", "quote": "ExampleLigand binds ExampleR"}},
+    {"id": "E3", "name": "ExampleK", "type": "kinase",
+     "source": {"file": "materials.mock.md", "section": "paragraph 2", "quote": "ExampleR activates ExampleK"}},
+    {"id": "E4", "name": "ExampleT", "type": "transcription factor",
+     "source": {"file": "materials.mock.md", "section": "paragraph 2", "quote": "ExampleK inhibits ExampleT"}}
+  ],
+  "relations": [
+    {"id": "R1", "from": "E1", "to": "E2", "kind": "bind", "direction": "forward",
+     "source": {"file": "materials.mock.md", "section": "paragraph 1", "quote": "ExampleLigand binds ExampleR"}},
+    {"id": "R2", "from": "E2", "to": "E3", "kind": "activate", "direction": "forward",
+     "source": {"file": "materials.mock.md", "section": "paragraph 2", "quote": "ExampleR activates ExampleK"}},
+    {"id": "R3", "from": "E3", "to": "E4", "kind": "inhibit", "direction": "forward",
+     "source": {"file": "materials.mock.md", "section": "paragraph 2", "quote": "ExampleK inhibits ExampleT"}},
+    {"id": "R4", "from": "E4", "to": "E4", "kind": "translocate", "direction": "forward",
+     "source": {"file": "materials.mock.md", "section": "paragraph 3", "quote": "ExampleT translocates into the nucleus"}}
+  ],
+  "data": [
+    {"id": "D1", "subject": "E3", "value": 12.5, "unit": "nM", "condition": "control",
+     "source": {"file": "data.example.csv", "section": "column 'value'"}}
+  ],
+  "constraints": [
+    {"id": "C1", "kind": "export", "detail": "double column 178 mm; PDF + PNG 300 dpi",
+     "source": {"file": "case.mock.json", "section": "output_contract"}}
+  ],
+  "uncertainties": [
+    {"id": "U1", "topic": "nuclear import route", "detail": "mock material does not state the importin",
+     "handling": "excluded"}
+  ]
+}

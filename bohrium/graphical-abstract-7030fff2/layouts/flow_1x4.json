@@ -1,0 +1,10 @@
+{
+  "_notice": "GA layout preset: four horizontal panels, reading order left to right (question -> method -> result -> conclusion). Canvas 1200x675 (16:9).",
+  "canvas": {"width": 1200, "height": 675},
+  "slots": [
+    {"id": "p1", "rect": [0.020, 0.090, 0.215, 0.800]},
+    {"id": "p2", "rect": [0.270, 0.090, 0.215, 0.800]},
+    {"id": "p3", "rect": [0.520, 0.090, 0.215, 0.800]},
+    {"id": "p4", "rect": [0.770, 0.090, 0.215, 0.800]}
+  ]
+}

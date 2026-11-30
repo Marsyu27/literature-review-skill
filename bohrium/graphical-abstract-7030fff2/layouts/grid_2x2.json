@@ -1,0 +1,10 @@
+{
+  "_notice": "GA layout preset: 2x2 grid, reading order top-left -> top-right -> bottom-left -> bottom-right. Canvas 1200x675 (16:9).",
+  "canvas": {"width": 1200, "height": 675},
+  "slots": [
+    {"id": "p1", "rect": [0.020, 0.090, 0.465, 0.380]},
+    {"id": "p2", "rect": [0.515, 0.090, 0.465, 0.380]},
+    {"id": "p3", "rect": [0.020, 0.510, 0.465, 0.380]},
+    {"id": "p4", "rect": [0.515, 0.510, 0.465, 0.380]}
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "_notice": "Double-column journal preset: 178 mm width (7.0 in), suits multi-panel figures.",
+  "font": "Arial",
+  "size": [7.0, 2.8],
+  "dpi": 600,
+  "legend_fontsize": 7,
+  "hide_spines": ["top", "right"],
+  "rcparams": {
+    "axes.linewidth": 0.8,
+    "lines.linewidth": 1.4,
+    "font.size": 8,
+    "axes.labelsize": 9,
+    "xtick.labelsize": 8,
+    "ytick.labelsize": 8,
+    "xtick.major.width": 0.8,
+    "ytick.major.width": 0.8
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "_notice": "SYNTHETIC EXAMPLE: one iteration round (12-min group version -> 8-min reviewer version). Not a formal case.",
+  "base_ledger": "ppt_ledger.v1.example.json",
+  "out_ledger": "ppt_ledger.v2.example.json",
+  "changes_out": "changes.v1-v2.example.json",
+  "version_note": "v2: 8-minute reviewer version -- merged the two results slides, rewrote the background slide for a reviewer audience; numbers and terminology kept invariant",
+  "glossary": ["ExampleCat", "ExampleDye", "sol-gel", "mg/L", "Xe lamp"],
+  "ops": [
+    {"op": "merge", "slides": [4, 5], "into_title": "60 min 去除 92%（对照 12%），3 次循环保持 88%",
+     "reason": "8 分钟版本：两页结果压缩为一页核心证据", "editor": "agent"},
+    {"op": "rewrite", "slide": 2, "reason": "换受众：组会→评审，压缩背景细节、突出研究缺口",
+     "editor": "agent",
+     "bullets": [
+       {"text": "ExampleDye 抗生物降解，是常见纺织污染物", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 2, "quote": "ExampleDye is a common textile pollutant"}},
+       {"text": "现有吸附法只转移污染物；缺一条太阳能驱动的降解路线", "level": 0,
+        "source": {"file": "paper.mock.md", "page": 2, "quote": "transfer the pollutant rather than degrade it. A solar-driven photocatalytic route is missing"}}],
+     "takeaway": "研究缺口：太阳能驱动的\"降解\"路线",
+     "notes": "过渡：评审更关心缺口本身，背景压到两条。强调：转移≠降解。备答：同 v1，paper p.2。"}
+  ]
+}
