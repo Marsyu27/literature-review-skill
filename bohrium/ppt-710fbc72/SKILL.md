@@ -2,8 +2,9 @@
 name: template-fit-studio
 description: >-
   学术 PPT 模板清点与安全适配：纯标准库检查母版、版式、主题色和主题字体；对单母版、
-  单主题、标准 16:9、含安全空白/非内容版式且关系完整的模板，保留真实母版/版式/主题生成 deck。
-  不做占位符级填充；多母版、多主题、非 16:9、断链、宏或外部依赖等情形失败关闭并交付 partial。
+  单主题、标准 16:9、关系完整的模板，保留真实母版/版式/主题生成 deck。提供 title/content
+  语义占位符版式时执行真实占位符填充（标题/正文写入对应 <p:ph>，几何取自版式，可核验）；
+  图片页与无占位符版式回退 blank 安全子集。多母版、多主题、非 16:9、断链、宏或外部依赖失败关闭。
 ---
 
 # template-fit-studio：模板清点、边界声明与可核验交付
@@ -13,10 +14,15 @@ description: >-
 本 Skill 可清点模板结构、生成无模板 scratch deck、检查现有 deck 的几何/字体/图片比例与模板关系，
 并通过 LibreOffice 生成真实 PDF/PNG 预览。
 
-**支持安全子集**：单母版、单主题、精确 12192000×6858000 EMU、存在 blank 或无内容占位符的
-非内容版式、presentation/master/layout/notesMaster/theme 关系完整，且无宏与外部依赖。
-满足时以 `template-safe-subset` 模式保留真实母版、版式、主题及依赖，每页引用选定模板版式；
-内容只用独立文本框与图片形状，**不进行或宣称占位符级填充**。超出子集即拒绝并交付 partial。
+**支持安全子集**：单母版、单主题、精确 12192000×6858000 EMU、presentation/master/
+layout/notesMaster/theme 关系完整，且无宏与外部依赖。满足时以 `template-safe-subset`
+模式保留真实母版、版式、主题及依赖。
+
+**真实占位符填充**：模板含 title 版式（ctrTitle/subTitle）与 content 版式（title+body）
+时，标题页与无图内容页的文本写入对应 `<p:ph>` 占位符（几何取自版式占位符，可逐页核验），
+`verification.semantic_content_placeholder_filling=true`；这是真实继承而非近似声明。
+**带图内容页**回退 blank 安全子集（图片不作占位符填充，避免变形，且不残留空占位符提示）；
+无占位符版式的模板整体回退 blank 子集。
 
 全部脚本仅依赖 Python 3 标准库；LibreOffice 与 Poppler 用于真实渲染和页数核验。
 
@@ -96,7 +102,8 @@ python3 /skills/weekly-skill/scripts/pptx_build.py \
 ```
 
 满足安全子集时生成 deck.pptx，build_report 记录 selected layout/master/theme、theme_adaptation、
-保留部件哈希和继承验证；随后必须运行 tpl_inspect/tpl_check 与真实渲染。
+保留部件哈希和继承验证；提供 title/content 占位符版式时另记录 placeholder_layouts 与
+`semantic_content_placeholder_filling=true`。随后必须运行 tpl_inspect/tpl_check 与真实渲染。
 不满足时返回具体 `unsupported_*`/exit 2，不生成 PPTX；result 只能 partial/failed 并写 limits。
 不得把文本框排布称为占位符级继承。
 
@@ -150,8 +157,9 @@ python3 /skills/weekly-skill/scripts/result_check.py \
 
 | 情形 | 处置 |
 |-|-|
-| 安全子集模板 | template-safe-subset；验证真实版式引用、主题与依赖后交付 |
-| 多母版/多主题/非16:9/无安全版式/断链/宏/外部依赖 | 具体 unsupported_*，partial/failed；不自动适配 |
+| 含 title/content 占位符版式的安全模板 | 真实占位符填充（标题/正文入 `<p:ph>`，几何取版式，可核验）；图片页回退 blank |
+| 仅 blank/无占位符版式的安全模板 | blank 安全子集：保留母版/版式/主题，每页引用 blank 版式，显式文本框 |
+| 多母版/多主题/非16:9/断链/宏/外部依赖 | 具体 unsupported_*，partial/failed；不自动适配 |
 | 无模板且允许 scratch | 使用 styles 预设并真实构建 |
 | 字体缺失/缺字 | 缺字为交付阻断；普通字体替换保留 warning |
 | 图片或来源失效 | 台账报错；不放占位图、不编造来源 |
@@ -163,4 +171,6 @@ python3 /skills/weekly-skill/scripts/result_check.py \
 `examples/minimal/` 使用 `make_example_template.py` 现场生成合成模板，展示安全子集的真实继承、
 主题适配、确定性构建和渲染；另以多母版、4:3、断链等变异验证失败关闭。
 
-版本 2.1.0（2026-12）：恢复经核验的安全模板子集；不进行占位符级填充，超范围 fail closed。
+版本 2.2.0（2026-12）：在核验的安全子集上新增真实占位符填充——title/content 语义占位符版式
+的标题/正文写入对应 `<p:ph>`（几何取自版式占位符，可逐页核验），图片页与无占位符模板回退
+blank 子集；多母版、多主题、非 16:9、断链、宏、外部依赖仍 fail closed。

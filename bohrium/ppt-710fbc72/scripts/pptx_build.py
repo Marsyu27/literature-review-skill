@@ -330,6 +330,19 @@ def slide_rels(image_rids, notes_idx, layout_target="../slideLayouts/slideLayout
             + "".join(rels) + '</Relationships>')
 
 
+def ph_layout_target(idx, role):
+    """Per-slide layout target used by placeholder mode before template merge.
+
+    The scratch package only contains slideLayout1.xml; placeholder mode tags
+    each slide with a symbolic target (title/content) that
+    template_safe.adapt_template_package later rewrites to the real template
+    layout part.  Keeping the two symbolic names distinct lets the merge map
+    each slide to its own layout.
+    """
+    kind = "title" if role == "title" else "content"
+    return f"../slideLayouts/slideLayout.ph-{kind}.xml"
+
+
 def notes_rels(slide_idx):
     return (XML_DECL + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
             f'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide{slide_idx}.xml"/>'
@@ -350,6 +363,93 @@ def fit_box(img_w, img_h, bx, by, bw, bh):
     scale = min(bw / img_w, bh / img_h)
     w, h = img_w * scale, img_h * scale
     return bx + (bw - w) / 2, by + (bh - h) / 2, w, h
+
+
+# OOXML placeholder types are case-sensitive; the catalogue keys are lowercased
+# for matching, so map back to the canonical spellings for generated XML.
+_PH_CANONICAL = {"ctrtitle": "ctrTitle", "title": "title", "subtitle": "subTitle",
+                 "body": "body", "obj": "obj", "tx": "body"}
+
+
+def ph_sp_xml(sid, name, ph_type, ph_idx, paras_xml, geom=None):
+    """A semantic-placeholder shape.  The <p:ph> link (type+idx matching the
+    layout) is what makes this genuine placeholder filling; when the layout
+    placeholder's geometry is known we also write it explicitly so position and
+    text box size are correct across renderers (some do not honour empty spPr
+    inheritance).  When geometry is unknown we emit empty spPr and inherit."""
+    idx_attr = f' idx="{ph_idx}"' if ph_idx not in (None, "") else ""
+    canon_type = _PH_CANONICAL.get((ph_type or "").lower(), ph_type)
+    if geom:
+        sppr = (f'<p:spPr><a:xfrm><a:off x="{int(geom["x"])}" y="{int(geom["y"])}"/>'
+                f'<a:ext cx="{int(geom["cx"])}" cy="{int(geom["cy"])}"/></a:xfrm>'
+                f'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>')
+    else:
+        sppr = '<p:spPr/>'
+    return (f'<p:sp><p:nvSpPr><p:cNvPr id="{sid}" name="{esc(name)}"/>'
+            f'<p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>'
+            f'<p:nvPr><p:ph type="{canon_type}"{idx_attr}/></p:nvPr></p:nvSpPr>'
+            f'{sppr}'
+            f'<p:txBody><a:bodyPr wrap="square" anchor="t"><a:normAutofit/></a:bodyPr>'
+            f'<a:lstStyle/>{paras_xml}</p:txBody></p:sp>')
+
+
+def _ph_type(layout_phs, *candidates):
+    """First placeholder type present in the catalogued layout; returns
+    (type, idx, geom)."""
+    for cand in candidates:
+        if cand in layout_phs:
+            entry = layout_phs[cand][0]
+            return cand, entry.get("idx"), entry.get("geom")
+    return None, None, None
+
+
+def build_title_slide_ph(meta, style, layout_phs):
+    """Title slide via the template's title-layout placeholders (ctrTitle/subTitle)."""
+    shapes = []
+    latin = style.get("latin_font", "Arial")
+    t_type, t_idx, t_geom = _ph_type(layout_phs, "ctrtitle", "title")
+    title_paras = para_xml(run_xml(meta.get("title", ""), style.get("title_size", 36),
+                                   bold=True, latin=latin, ea=style.get("ea_font")), align="ctr")
+    shapes.append(ph_sp_xml(2, "Title", t_type, t_idx, title_paras, t_geom))
+    s_type, s_idx, s_geom = _ph_type(layout_phs, "subtitle", "body")
+    sub = meta.get("subtitle") or meta.get("authors", "")
+    aud = meta.get("audience")
+    if isinstance(aud, dict):
+        aud = aud.get("type", "")
+    line = " · ".join(x for x in (meta.get("venue"), aud, meta.get("date")) if x)
+    sub_text = "\n".join(x for x in (sub, line) if x)
+    if s_type and sub_text:
+        sub_paras = "".join(
+            para_xml(run_xml(ln, 16, latin=latin, ea=style.get("ea_font")), align="ctr")
+            for ln in sub_text.split("\n") if ln.strip())
+        shapes.append(ph_sp_xml(3, "Subtitle", s_type, s_idx, sub_paras, s_geom))
+    return shapes
+
+
+def build_content_slide_ph(s, style, warnings, layout_phs):
+    """Content slide via the content-layout title+body placeholders (inherit)."""
+    shapes = []
+    latin = style.get("latin_font", "Arial")
+    body_size = style.get("body_size", 16)
+    t_type, t_idx, t_geom = _ph_type(layout_phs, "title", "ctrtitle")
+    shapes.append(ph_sp_xml(2, "Title", t_type, t_idx,
+                            para_xml(run_xml(s.get("title", ""), 24, bold=True,
+                                             latin=latin, ea=style.get("ea_font"))), t_geom))
+    b_type, b_idx, b_geom = _ph_type(layout_phs, "body", "obj", "tx")
+    paras = ""
+    for b in s.get("bullets", []):
+        paras += para_xml(run_xml(b.get("text", ""), body_size,
+                                  latin=latin, ea=style.get("ea_font")),
+                          level=int(b.get("level", 0)), bullet=True, space_after=6)
+    if s.get("takeaway"):
+        paras += para_xml(run_xml(s["takeaway"], body_size, bold=True,
+                                  latin=latin, ea=style.get("ea_font")))
+    if b_type:
+        shapes.append(ph_sp_xml(3, "Body", b_type, b_idx, paras, b_geom))
+    else:  # layout has only a title placeholder: fall back to an explicit box
+        shapes.append(sp_xml(3, "Bullets", 460000, 860000, SLIDE_W - 920000,
+                             SLIDE_H - 1900000, paras))
+    return shapes
 
 
 def build_title_slide(meta, style):
@@ -683,8 +783,14 @@ def write_build_fingerprint(out_path, ledger_path, style_path, ledger, style,
 def build_deck(ledger, style, assets_dir, out_path, warnings, template_info=None):
     slides = sorted(ledger.get("slides", []), key=lambda s: s.get("seq", 0))
     meta = ledger.get("meta", {})
+    # Real placeholder fill is used when the template exposes title/content
+    # semantic-placeholder layouts; otherwise we keep the blank-layout subset.
+    ph_layouts = (template_info or {}).get("placeholder_layouts") or {}
+    ph_title = ph_layouts.get("title")
+    ph_content = ph_layouts.get("content")
+    placeholder_mode = bool(ph_title and ph_content)
     media = []           # (arcname, absolute path)
-    slide_parts = []     # (slide_xml, notes_xml, image_rids)
+    slide_parts = []     # (slide_xml, notes_xml, image_rids, layout_target)
     img_counter = 0
     for idx, s in enumerate(slides, start=1):
         image_rids = []
@@ -703,14 +809,38 @@ def build_deck(ledger, style, assets_dir, out_path, warnings, template_info=None
             f["_rid"] = f"rId{10 + img_counter}"
             f["_w"], f["_h"] = (size if size else (None, None))
             image_rids.append((f["_rid"], f"../media/image{img_counter}.{ext}"))
-        if s.get("role") == "title" or idx == 1 and s.get("role") == "title":
-            shapes = build_title_slide({**meta, **{"title": s.get("title", meta.get("title", "")),
-                                                   "subtitle": s.get("subtitle", meta.get("subtitle", meta.get("authors", "")))}},
-                                       style)
+        is_title = s.get("role") == "title" or (idx == 1 and s.get("role") == "title")
+        if placeholder_mode:
+            role = "title" if is_title else "content"
+            if is_title:
+                shapes = build_title_slide_ph(
+                    {**meta, **{"title": s.get("title", meta.get("title", "")),
+                                "subtitle": s.get("subtitle", meta.get("subtitle", meta.get("authors", "")))}},
+                    style, ph_title["placeholders"])
+            else:
+                # Figures are not placeholder-fillable; keep them on the blank
+                # subset path so images are never dropped or distorted, and so
+                # the slide does not inherit empty prompt placeholders.
+                if s.get("figures"):
+                    role = "blank"
+                    shapes = build_content_slide(s, style, warnings)
+                else:
+                    shapes = build_content_slide_ph(s, style, warnings,
+                                                    ph_content["placeholders"])
+            if role == "blank":
+                layout_target = "../slideLayouts/slideLayout1.xml"
+            else:
+                layout_target = ph_layout_target(idx, role)
         else:
-            shapes = build_content_slide(s, style, warnings)
+            if is_title:
+                shapes = build_title_slide({**meta, **{"title": s.get("title", meta.get("title", "")),
+                                                       "subtitle": s.get("subtitle", meta.get("subtitle", meta.get("authors", "")))}},
+                                           style)
+            else:
+                shapes = build_content_slide(s, style, warnings)
+            layout_target = "../slideLayouts/slideLayout1.xml"
         slide_parts.append((slide_xml(shapes), notes_xml(s.get("notes", " ")),
-                            image_rids, idx))
+                            image_rids, idx, layout_target))
     n = len(slide_parts)
     media_exts = [os.path.splitext(a)[1].lstrip(".") for a, _ in media]
     parts = {
@@ -728,9 +858,9 @@ def build_deck(ledger, style, assets_dir, out_path, warnings, template_info=None
         "ppt/notesMasters/_rels/notesMaster1.xml.rels": NOTES_MASTER_RELS,
         "ppt/theme/theme1.xml": THEME_XML,
     }
-    for sx, nx, image_rids, idx in slide_parts:
+    for sx, nx, image_rids, idx, layout_target in slide_parts:
         parts[f"ppt/slides/slide{idx}.xml"] = sx
-        parts[f"ppt/slides/_rels/slide{idx}.xml.rels"] = slide_rels(image_rids, idx)
+        parts[f"ppt/slides/_rels/slide{idx}.xml.rels"] = slide_rels(image_rids, idx, layout_target)
         parts[f"ppt/notesSlides/notesSlide{idx}.xml"] = nx
         parts[f"ppt/notesSlides/_rels/notesSlide{idx}.xml.rels"] = notes_rels(idx)
     for arc, path in media:

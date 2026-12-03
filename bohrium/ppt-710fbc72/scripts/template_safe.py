@@ -183,6 +183,75 @@ def _dependency_closure(parts, roots):
     return preserved
 
 
+def _layout_placeholders(layout_root):
+    """Inventory semantic placeholders of one layout: type -> [{idx, geom}].
+
+    Geometry is read from the layout placeholder so generated slides can either
+    inherit it (empty spPr) or record it for verification.  Only genuine
+    content placeholders (title/ctrTitle/subTitle/body/obj/tx) are catalogued;
+    date/footer/slide-number chrome is ignored.
+    """
+    content_types = {"title", "ctrtitle", "subtitle", "body", "obj", "tx"}
+    out = {}
+    for sp in layout_root.findall(".//p:sp", NS):
+        ph = sp.find(".//p:ph", NS)
+        if ph is None:
+            continue
+        ptype = (ph.get("type") or "body").lower()
+        if ptype not in content_types:
+            continue
+        geom = None
+        xfrm = sp.find(".//a:xfrm", NS)
+        if xfrm is not None:
+            off, ext = xfrm.find("a:off", NS), xfrm.find("a:ext", NS)
+            if off is not None and ext is not None:
+                try:
+                    geom = {"x": int(off.get("x")), "y": int(off.get("y")),
+                            "cx": int(ext.get("cx")), "cy": int(ext.get("cy"))}
+                except (TypeError, ValueError):
+                    geom = None
+        out.setdefault(ptype, []).append({"idx": ph.get("idx"), "geom": geom})
+    return out
+
+
+def catalog_placeholder_layouts(parts, ordered_layouts):
+    """Find a title layout and a content layout usable for real placeholder fill.
+
+    Returns None when the template offers no semantic-placeholder layouts (the
+    caller then falls back to the blank safe-subset).  A title layout carries a
+    ctrTitle/title placeholder; a content layout carries a title plus a
+    body/obj/tx placeholder.  Layouts whose placeholders have no usable
+    geometry are still usable (slides inherit via empty spPr), but geometry is
+    recorded when present so inheritance can be verified.
+    """
+    title_layout = None
+    content_layout = None
+    for layout in ordered_layouts:
+        root = _parse_xml(parts[layout], layout)
+        phs = _layout_placeholders(root)
+        if not phs:
+            continue
+        has_title = "title" in phs or "ctrtitle" in phs
+        has_body = any(k in phs for k in ("body", "obj", "tx"))
+        ltype = (root.get("type") or "").lower()
+        if title_layout is None and (has_title and (
+                "ctrtitle" in phs or ltype in ("title", "tx") or "subtitle" in phs)):
+            title_layout = {"part": layout, "layout_type": root.get("type", "custom"),
+                            "placeholders": phs}
+        if content_layout is None and has_title and has_body:
+            content_layout = {"part": layout, "layout_type": root.get("type", "custom"),
+                              "placeholders": phs}
+    if not title_layout and not content_layout:
+        return None
+    # A single title+content layout may serve both roles.
+    if title_layout is None and content_layout is not None:
+        title_layout = content_layout
+    if content_layout is None and title_layout is not None and \
+            any(k in title_layout["placeholders"] for k in ("body", "obj", "tx")):
+        content_layout = title_layout
+    return {"title": title_layout, "content": content_layout}
+
+
 def analyze_template(template_path):
     """Validate the complete supported subset before creating any output."""
     parts = _read_package(template_path)
@@ -314,6 +383,7 @@ def analyze_template(template_path):
         "master": master, "theme": theme, "notes_master": notes_master,
         "layouts": ordered_layouts, "selected_layout": selected_layout,
         "selected_layout_type": selected_type,
+        "placeholder_layouts": catalog_placeholder_layouts(parts, ordered_layouts),
         "preserved_parts": sorted(preserved),
         "_parts": parts, "_preserved": preserved,
     }
@@ -456,6 +526,18 @@ def _content_types(parts, template_parts, preserved):
 
 
 def _verify_final(parts, info, selected_target):
+    placeholder_layouts = info.get("placeholder_layouts") or {}
+    ph_map = {}
+    if placeholder_layouts.get("title") and placeholder_layouts.get("content"):
+        ph_map = {
+            "ph-title": _resolve_target(
+                "ppt/slides/slideN.xml",
+                posixpath.relpath(placeholder_layouts["title"]["part"], "ppt/slides")),
+            "ph-content": _resolve_target(
+                "ppt/slides/slideN.xml",
+                posixpath.relpath(placeholder_layouts["content"]["part"], "ppt/slides")),
+        }
+    ph_used = bool(info.get("_placeholder_fill_used"))
     for part, data in info["_parts"].items():
         if part in info["_preserved"] and parts.get(part) != data:
             _fail("unsupported_template_scope",
@@ -481,31 +563,44 @@ def _verify_final(parts, info, selected_target):
             _fail("unsupported_broken_relationship", "broken root relationship in output")
     slides = sorted(name for name in parts
                     if re.fullmatch(r"ppt/slides/slide\d+\.xml", name))
+    # Every generated slide must reference a real, preserved template layout --
+    # either the single blank safe-subset layout, or its role's placeholder
+    # layout when real placeholder fill was used.
+    valid_targets = {selected_target} | set(ph_map.values())
     for slide in slides:
         rels = _read_rels(parts, slide)
         targets = [_resolve_target(slide, rel["target"]) for rel in rels
                    if rel["type"].endswith("/slideLayout")]
-        if targets != [selected_target]:
+        if len(targets) != 1 or targets[0] not in valid_targets:
             _fail("unsupported_template_scope",
-                  "generated slide does not reference selected layout: " + slide)
-    return {"layout_from_template": True, "inheritance_verified": bool(slides),
+                  "generated slide does not reference a template layout: " + slide)
+    verification = {"layout_from_template": True, "inheritance_verified": bool(slides),
             "slides_verified": len(slides), "master_preserved": True,
             "layout_preserved": True, "theme_preserved": True,
             "notes_master_preserved": True, "internal_relationships_verified": True,
             "external_relationships": 0, "vba": False,
             "content_types_merged": True, "deterministic_zip": True,
-            "semantic_content_placeholder_filling": False}
+            "semantic_content_placeholder_filling": ph_used}
+    if ph_used:
+        verification["placeholder_layouts"] = {
+            role: ph_map["ph-" + role] for role in ("title", "content")
+            if "ph-" + role in ph_map}
+    return verification
 
 
 def template_fingerprint_details(info):
     """Stable evidence for reports/fingerprints (no absolute paths or raw parts)."""
     if not info:
         return None
+    ph = info.get("placeholder_layouts")
     return {
         "selected_layout": info["selected_layout"],
         "selected_layout_type": info["selected_layout_type"],
         "selected_master": info["master"], "selected_theme": info["theme"],
         "notes_master": info["notes_master"], "layouts": list(info["layouts"]),
+        "placeholder_layouts": (
+            {role: (ph[role]["part"] if ph.get(role) else None)
+             for role in ("title", "content")} if ph else None),
         "preserved_parts_sha256": {
             name: hashlib.sha256(info["_parts"][name]).hexdigest()
             for name in info["preserved_parts"]},
@@ -578,17 +673,56 @@ def adapt_template_package(info, scratch_parts):
     parts[pres_rels] = _replace_once(parts[pres_rels],
         'Target="notesMasters/notesMaster1.xml"',
         'Target="%s"' % saxutils.escape(notes_target, {'"': "&quot;"}), pres_rels)
-    layout_target = posixpath.relpath(info["selected_layout"], "ppt/slides")
-    for name in sorted(parts):
-        if re.fullmatch(r"ppt/slides/_rels/slide\d+\.xml\.rels", name):
-            parts[name] = _replace_once(parts[name],
-                'Target="../slideLayouts/slideLayout1.xml"',
-                'Target="%s"' % saxutils.escape(layout_target, {'"': "&quot;"}), name)
-        elif re.fullmatch(r"ppt/notesSlides/_rels/notesSlide\d+\.xml\.rels", name):
-            target = posixpath.relpath(info["notes_master"], "ppt/notesSlides")
-            parts[name] = _replace_once(parts[name],
-                'Target="../notesMasters/notesMaster1.xml"',
-                'Target="%s"' % saxutils.escape(target, {'"': "&quot;"}), name)
+    placeholder_layouts = info.get("placeholder_layouts") or {}
+    ph_active = bool(placeholder_layouts.get("title") and
+                     placeholder_layouts.get("content"))
+    if ph_active:
+        # Placeholder mode: slides were tagged with symbolic layout targets
+        # (slideLayout.ph-title/content.xml).  Map each to its real template
+        # layout part; a slide that keeps slideLayout1.xml (e.g. a figure slide
+        # on the blank subset path) still resolves to the blank layout.
+        title_target = posixpath.relpath(placeholder_layouts["title"]["part"],
+                                         "ppt/slides")
+        content_target = posixpath.relpath(placeholder_layouts["content"]["part"],
+                                           "ppt/slides")
+        blank_target = posixpath.relpath(info["selected_layout"], "ppt/slides")
+        placeholder_used = False
+        for name in sorted(parts):
+            if not re.fullmatch(r"ppt/slides/_rels/slide\d+\.xml\.rels", name):
+                continue
+            data = parts[name]
+            if 'slideLayout.ph-title.xml' in data:
+                data = data.replace('Target="../slideLayouts/slideLayout.ph-title.xml"',
+                                    'Target="%s"' % saxutils.escape(title_target, {'"': "&quot;"}))
+                placeholder_used = True
+            if 'slideLayout.ph-content.xml' in data:
+                data = data.replace('Target="../slideLayouts/slideLayout.ph-content.xml"',
+                                    'Target="%s"' % saxutils.escape(content_target, {'"': "&quot;"}))
+                placeholder_used = True
+            if 'Target="../slideLayouts/slideLayout1.xml"' in data:
+                data = _replace_once(data,
+                    'Target="../slideLayouts/slideLayout1.xml"',
+                    'Target="%s"' % saxutils.escape(blank_target, {'"': "&quot;"}), name)
+            parts[name] = data
+        info["_placeholder_fill_used"] = placeholder_used
+        for name in sorted(parts):
+            if re.fullmatch(r"ppt/notesSlides/_rels/notesSlide\d+\.xml\.rels", name):
+                target = posixpath.relpath(info["notes_master"], "ppt/notesSlides")
+                parts[name] = _replace_once(parts[name],
+                    'Target="../notesMasters/notesMaster1.xml"',
+                    'Target="%s"' % saxutils.escape(target, {'"': "&quot;"}), name)
+    else:
+        layout_target = posixpath.relpath(info["selected_layout"], "ppt/slides")
+        for name in sorted(parts):
+            if re.fullmatch(r"ppt/slides/_rels/slide\d+\.xml\.rels", name):
+                parts[name] = _replace_once(parts[name],
+                    'Target="../slideLayouts/slideLayout1.xml"',
+                    'Target="%s"' % saxutils.escape(layout_target, {'"': "&quot;"}), name)
+            elif re.fullmatch(r"ppt/notesSlides/_rels/notesSlide\d+\.xml\.rels", name):
+                target = posixpath.relpath(info["notes_master"], "ppt/notesSlides")
+                parts[name] = _replace_once(parts[name],
+                    'Target="../notesMasters/notesMaster1.xml"',
+                    'Target="%s"' % saxutils.escape(target, {'"': "&quot;"}), name)
 
     parts["[Content_Types].xml"] = _content_types(parts, info["_parts"], preserved)
     info["verification"] = _verify_final(parts, info, info["selected_layout"])
