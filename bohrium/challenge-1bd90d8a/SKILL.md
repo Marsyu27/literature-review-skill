@@ -90,11 +90,13 @@ python3 /skills/weekly-skill/scripts/chart_build.py \
 输出 `figure.svg`（文字可编辑）、`figure.pdf`（字体嵌入）、`figure.png`（默认 600 dpi）与
 **`figure.mapping.json`**：每个面板每个系列 → 图例名、颜色、x/y 列、**源数据行号列表**、
 误差列、显著性标记——支持从图元回溯到行、从行定位到图元。数据更新后重跑同一命令即同步重绘。
-**重复 `(x,series)`、重复 x 点或热图 cell 默认报错**，必须显式设置面板 `aggregate`
-（mean/sum/median/min/max/first）；但先运行带上下文的 `data_profile.py`，只采用其
-`recommended_spec_fields` 中有依据的建议（如 n=3 且 SEM 列一致时 mean；n<3 或误差不一致时改散点）。
-聚合后 mapping 保留全部来源行、replicates 与 `figure_note`，图注必须如实写聚合方法和误差列含义。
-重复行误差值不一致时仍报错，不得静默取首行或覆盖。
+ **重复 `(x,series)`、重复 x 点或热图 cell 不得静默丢弃**：柱状/箱线/热图/折线默认按 `mean`
+ 聚合、散点默认逐平行样成点（`keep`），mapping 保留全部来源行、replicates 与 `figure_note`，
+ 并记 warning 说明所采用的方法；显式设置面板 `aggregate`（mean/sum/median/min/max/first 或
+ `keep`）覆盖默认。先用带上下文的 `data_profile.py` 取得有依据的建议（如 n=3 且 SEM 列一致时
+ mean；要看分布改散点）。图注必须如实写聚合方法与误差列含义。
+ 平行样逐行误差值不一致时取**所给误差的最大值**（保守、不低估不确定度）并在 mapping 记录，
+ 不自行计算新统计量（统计方法不属本题范围），也不因误差不同而拒绝出图。
 
 ### 阶段 4：标注校验
 ```bash
@@ -172,7 +174,15 @@ chart_spec 与完整命令序列、预期产物清单与异常自测方法。首
 
 ## 8. 维护信息
 
-- 版本 1.1.0（2026-12，CJK 图表字体回退与字体探测修复版）。依赖：Python ≥3.8 标准库 + matplotlib。
+- 版本 1.2.0（2026-12，重复键忠实默认聚合，解除出图死锁）。依赖：Python ≥3.8 标准库 + matplotlib。
+  v1.2：`chart_build.py` 的重复键处理由"必须显式 aggregate，否则报错"改为**忠实默认**——
+  柱/箱线/热图/折线默认 `mean`、散点默认逐平行样成点，mapping 始终保留全部来源行并记 warning；
+  显式 `aggregate`（含 `keep`）覆盖默认。平行样逐行误差值不同不再拒绝出图，改取所给误差最大值
+  并在 `data_quality.error_reconciliation` 记录，不自行计算新统计量。修复 12-02 严格性加码引入的
+  不可解死锁（实测六种聚合方式全部硬失败）。`references/result-contract.md` 的 `checks` 模板字段
+  改为与 `result_check.py` 实际要求一致（`n_errors`/`n_warnings`/`export.renderer` 嵌套路径），
+  消除 Agent 照文档填写仍被阻断、被迫降级 partial 的问题。
+- 版本 1.1.0（2026-12，CJK 图表字体回退与字体探测修复版）。
   v1.1：chart_build.py 自动 CJK 字体回退（含 cjk_font_missing 警告）；export_check.py 全量读取
   fc-list 输出，fc-list 失败记 cannot verify。
 - 版本 1.0.0（2026-11，Playground 周赛提交版）。

@@ -168,18 +168,52 @@ class TestChartBuildDataQuality(unittest.TestCase):
             self.assertIn("n=3", note)
             self.assertIn("sem", note)
 
-    def test_duplicate_keys_still_fail_without_aggregate(self):
+    def test_duplicate_keys_default_to_mean_no_deadlock(self):
+        # The 12-02 build hard-failed any panel with duplicate keys unless
+        # 'aggregate' was declared, which deadlocked real fixed cases on the
+        # first build.  The faithful default now aggregates with 'mean', keeps
+        # every source row, and records it -- it must NOT hard-fail, and must
+        # NOT silently drop replicates (the pre-12-02 baseline bug).
         with tempfile.TemporaryDirectory() as tmp:
             with open(os.path.join(tmp, "table.csv"), "w", encoding="utf-8") as fh:
                 fh.write(GROUPED_BAR_CSV)
             spec = self._spec(tmp, None)
+            out = os.path.join(tmp, "fig")
             proc = subprocess.run([sys.executable, CHART_BUILD, "--spec", spec,
-                                   "--data-dir", tmp,
-                                   "--out-prefix", os.path.join(tmp, "fig")],
+                                   "--data-dir", tmp, "--out-prefix", out],
                                   capture_output=True, text=True)
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("duplicate_keys", proc.stderr)
-            self.assertIn("aggregate", proc.stderr)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            with open(out + ".mapping.json", encoding="utf-8") as fh:
+                mapping = json.load(fh)
+            dq = mapping["panels"][0]["data_quality"]
+            self.assertEqual(dq["aggregate"], "mean")
+            # GROUPED_BAR_CSV has 12 data rows; all must be retained, not just
+            # the 4 aggregate keys -- guarding against silent first-row drop.
+            plotted = sum(len(s["data_rows"]) for s in mapping["panels"][0]["series"])
+            self.assertEqual(plotted, 12)
+            self.assertTrue(any("default method 'mean'" in w for w in mapping["warnings"]))
+
+    def test_differing_error_column_no_deadlock(self):
+        # Replicate rows whose per-row error values differ previously made
+        # EVERY aggregation method hard-fail -- an unbreakable deadlock.  Now the
+        # conservative maximum is plotted and the reconciliation is recorded.
+        csv_text = "dose,cell_line,response,sem\n" \
+                   "0,A,1.0,0.1\n0,A,1.2,0.3\n10,A,2.0,0.2\n10,A,2.4,0.5\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "table.csv"), "w", encoding="utf-8") as fh:
+                fh.write(csv_text)
+            spec = self._spec(tmp, "mean")
+            out = os.path.join(tmp, "fig")
+            proc = subprocess.run([sys.executable, CHART_BUILD, "--spec", spec,
+                                   "--data-dir", tmp, "--out-prefix", out],
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            with open(out + ".mapping.json", encoding="utf-8") as fh:
+                mapping = json.load(fh)
+            dq = mapping["panels"][0]["data_quality"]
+            self.assertIn("error_reconciliation", dq)
+            self.assertEqual(dq["error_reconciliation"]["groups"]["A|0"], [0.1, 0.3])
+            self.assertTrue(any("conservative maximum" in w for w in mapping["warnings"]))
 
 
 if __name__ == "__main__":

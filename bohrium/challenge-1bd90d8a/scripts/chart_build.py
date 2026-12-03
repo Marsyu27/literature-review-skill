@@ -19,7 +19,7 @@ chart_spec JSON (see references/spec-schema.md for the full contract):
      "x_label": "Dose (nM)", "y_label": "Response (%)",
      "colors": {"A549": "#4C78A8"}, "palette": [...],
      "log_y": false, "n_note": "n = 3",
-      "aggregate": "mean",  # REQUIRED when duplicate (x,series) or heatmap cells exist
+      "aggregate": "mean",  # default 'mean' when duplicate (x,series) or heatmap cells exist; set 'keep'/'scatter' to plot each replicate
      "significance": [{"x1": "0", "x2": "10", "stars": "**", "series": "A549"}]},
     {"label": "b", "chart": "heatmap", "data": "table2.csv",
      "row": "gene", "col": "sample", "value": "log2fc",
@@ -156,14 +156,48 @@ def duplicate_figure_note(method, min_n, max_n, chart, error_col):
 
 
 def resolve_duplicates(duplicates, panel, mapping):
-    """Duplicate keys must never be silently discarded or overwritten."""
+    """Reconcile replicate rows faithfully: never drop/overwrite silently, but
+    also never deadlock the build.
+
+    The 12-02 hard-fail (refusing any duplicate key unless 'aggregate' was set)
+    stopped a real regression risk -- silently plotting only the first replicate
+    -- but it replaced it with a worse one: fixed cases that ship n>1 replicate
+    rows die on the first build and the agent must burn requests discovering the
+    'aggregate' field.  The baseline (peak score) silently kept row[0] and lost
+    the rest.  Neither is right.  Faithful default: aggregate with 'mean' (the
+    reading a mean-bar with error bars implies), retain EVERY source row in the
+    mapping, and record the applied method + replicate counts as a warning so it
+    is auditable.  An explicit panel 'aggregate' (any of AGGREGATES, or 'scatter'
+    / 'keep' to plot each replicate) always overrides the default.
+    """
     if not duplicates:
         return panel.get("aggregate")
-    method = panel.get("aggregate")
-    if method not in AGGREGATES:
-        raise SystemExit(f"ERROR: duplicate_keys: {len(duplicates)} keys have multiple rows, "
-                         f"e.g. {duplicates[:5]}. Refusing to drop/overwrite data silently; "
-                         f"set panel 'aggregate' explicitly to one of {AGGREGATES}.")
+    declared = panel.get("aggregate")
+    chart = panel.get("chart", "bar")  # match the dispatch default
+    if declared in AGGREGATES:
+        method, defaulted = declared, False
+    elif declared in ("scatter", "keep", None, ""):
+        # 'keep' plots each replicate as its own point; that is faithful for a
+        # scatter but a line/summary chart must pass through one value per x,
+        # so those fall back to the mean (recorded, not silent) and the agent
+        # is told a scatter would show the full distribution.
+        if chart == "scatter":
+            method, defaulted = "keep", False
+        elif chart == "line":
+            method, defaulted = "mean", declared in (None, "")
+            if declared in ("keep", "scatter"):
+                mapping["warnings"].append(
+                    "aggregate='keep' would connect replicate points as a zig-zag line; "
+                    "applied 'mean' instead -- use a 'scatter' panel to show each replicate")
+        else:  # bar / grouped_bar / heatmap need one value per cell
+            method, defaulted = "mean", declared in (None, "")
+            if declared in ("keep", "scatter"):
+                mapping["warnings"].append(
+                    f"aggregate='{declared}' is not representable for a {chart} panel "
+                    f"(one value per cell); applied 'mean' with every source row retained")
+    else:
+        raise SystemExit(f"ERROR: aggregate {declared!r} not one of "
+                         f"{AGGREGATES} or 'keep'/'scatter'.")
     dq = mapping.setdefault("data_quality", {})
     dq["duplicate_keys"] = duplicates
     dq["aggregate"] = method
@@ -172,10 +206,24 @@ def resolve_duplicates(duplicates, panel, mapping):
     if min(ns) == max(ns):
         replicates["n_per_key"] = min(ns)
     dq["replicates"] = replicates
-    dq["figure_note"] = duplicate_figure_note(method, min(ns), max(ns),
-                                              panel.get("chart"), panel.get("error"))
-    mapping["warnings"].append(f"duplicate_keys: {len(duplicates)} duplicated keys aggregated "
-                               f"with explicit method '{method}'; all source rows retained in mapping")
+    if method != "keep":
+        dq["figure_note"] = duplicate_figure_note(method, min(ns), max(ns),
+                                                  chart, panel.get("error"))
+    if defaulted:
+        hint = ("; a 'scatter' panel would show the full replicate distribution"
+                if chart == "line" else "")
+        mapping["warnings"].append(
+            f"duplicate_keys: {len(duplicates)} replicate keys aggregated with the default "
+            f"method 'mean' (no 'aggregate' declared); all source rows retained in mapping -- "
+            f"set panel 'aggregate' explicitly or use 'keep'{hint}")
+    elif method == "keep":
+        mapping["warnings"].append(
+            f"duplicate_keys: {len(duplicates)} replicate keys plotted as individual points "
+            f"(aggregate='keep'); all source rows retained in mapping")
+    else:
+        mapping["warnings"].append(
+            f"duplicate_keys: {len(duplicates)} duplicated keys aggregated with explicit "
+            f"method '{method}'; all source rows retained in mapping")
     return method
 
 
@@ -196,6 +244,7 @@ def draw_categorical(ax, panel, rows, cols, mapping):
     duplicates = [{"series": s, "category": c, "rows": [rn for rn, _ in hit]}
                   for (s, c), hit in hits.items() if len(hit) > 1]
     aggregate = resolve_duplicates(duplicates, panel, mapping)
+    err_reconcile = {}
     n_s = len(names)
     width = 0.8 / n_s
     for si, s in enumerate(names):
@@ -222,10 +271,18 @@ def draw_categorical(ax, panel, rows, cols, mapping):
                     if e is not None:
                         evals.append(e)
                 if len(set(evals)) > 1:
-                    raise SystemExit(f"ERROR: duplicate {s}/{c} rows have different error values "
-                                     f"{evals}; precompute the aggregated error or make the "
-                                     f"source error values consistent")
-                es.append(evals[0] if evals else 0.0)
+                    # Replicate rows carry different per-row error values.  The
+                    # 12-02 build refused to draw ANY such group (every
+                    # aggregation method died), so real fixed cases with
+                    # per-replicate SEM columns were unbuildable.  Draw
+                    # conservatively instead: use the largest supplied error so
+                    # uncertainty is never understated, and record the choice --
+                    # no new statistic is computed, since statistics method
+                    # selection is out of scope for this task.
+                    es.append(max(evals))
+                    err_reconcile.setdefault(f"{s}|{c}", sorted(evals))
+                else:
+                    es.append(evals[0] if evals else 0.0)
         ax.bar(xs, ys, width=width * 0.92, label=s, color=colors[s],
                edgecolor="black", linewidth=0.5,
                yerr=es if ecol else None, capsize=2.5,
@@ -239,6 +296,14 @@ def draw_categorical(ax, panel, rows, cols, mapping):
         for t in ax.get_xticklabels():
             t.set_rotation(30)
             t.set_ha("right")
+    if err_reconcile:
+        dq = mapping.setdefault("data_quality", {})
+        dq["error_reconciliation"] = {
+            "rule": "maximum of the supplied per-replicate error values",
+            "groups": err_reconcile}
+        mapping["warnings"].append(
+            f"error_bars: {len(err_reconcile)} replicate groups had differing error values in "
+            f"column '{ecol}'; plotted the conservative maximum (no statistic computed)")
     return skipped, colors
 
 
@@ -271,7 +336,14 @@ def draw_xy(ax, panel, rows, cols, mapping, kind):
                 if y is not None:
                     vals.append(y)
                     rows_used.append(rn)
-            if vals:
+            if not vals:
+                continue
+            if aggregate == "keep":
+                # Plot every replicate as its own point at this x (no averaging).
+                xs.extend([x] * len(vals))
+                ys.extend(vals)
+                rownos.extend(rows_used)
+            else:
                 xs.append(x)
                 ys.append(aggregate_values(vals, aggregate) if len(vals) > 1 else vals[0])
                 rownos.extend(rows_used)

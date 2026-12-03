@@ -27,11 +27,26 @@
     {"topic": "误差列含义", "handling": "按材料措辞标注 SEM；材料未定义时在图注与本文同时说明"}
   ],
   "checks": {
-    "annotation": {"status": "ok_with_warnings", "n_fail": 0, "n_warn": 2},
-    "export": {"status": "ok", "renderer": "rsvg-convert"}
+    "annotation": {"status": "ok_with_warnings", "n_errors": 0, "n_warnings": 2},
+    "export": {"status": "ok", "n_errors": 0, "n_warnings": 1, "renderer": "libreoffice"}
   }
 }
 ```
+
+### `checks` 字段必须与校验器逐一对应
+
+`result_check.py` 按 `references/result-check-config.json` 的报告族，将 `checks.<name>` 与
+**真实报告文件**逐字段比对，缺字段或值不符即 exit 2 阻断交付。本题两族都必填：
+
+| `checks.<name>` | 必填键 | 来源 |
+|-|-|-|
+| `annotation` | `status`, `n_errors`, `n_warnings` | `annotation_report.json` 的 `status` 与 `checks[]` 中 fail/warn 计数 |
+| `export` | `status`, `n_errors`, `n_warnings`, `renderer` | `export_report.json` 的 `status`、`checks[]` 计数、`export.renderer` |
+
+注意：`renderer` 在 `export_report.json` 里位于嵌套的 `export` 对象（`e["export"]["renderer"]`），
+不是顶层；`n_errors/n_warnings` 需按 `checks[]` 里 `status=="fail"`/`"warn"` 计数，不是 `n_fail/n_warn`。
+照上表取值填入即可通过；**不要臆造字段名**。`status` 只能是报告真实值（`ok`/`ok_with_warnings` 等），
+否则 completed 会被判为与报告矛盾而阻断。
 
 ## 状态判定
 
