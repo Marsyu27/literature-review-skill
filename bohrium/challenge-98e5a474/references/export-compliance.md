@@ -21,7 +21,10 @@
 
 7. 所有描边 ≥ 0.5 pt（96 dpi 下 0.67 px）；低于此值在印刷中会断线，检查器给出 warn。
 8. 画布宽度匹配目标栏宽：单栏 85 mm ≈ 321 px；1.5 栏 ≈ 114–120 mm；双栏 178 mm ≈ 673 px。
-   用 `--target-width-mm 85` 让检查器核对。
+   用 `--target-width-mm 85` 让检查器核对。**v1.6.1 起可传 `--ledger /app/work/ledger.json`**：
+   检查器自动读取 constraints[] 中 `kind=export` 的 `85 mm`、`300 dpi`、`PDF+PNG` 要求并应用；
+   显式 `--target-width-mm/--dpi/--formats` 优先于台账，报告的 `constraints.applied_from_ledger`
+   记录哪些值来自台账。
 
 ## 位图导出
 
@@ -34,6 +37,16 @@
 SVG→PDF/PNG：`rsvg-convert → inkscape → cairosvg → LibreOffice(office-renderer)`；
 仅拿到 PDF 时用 `pdftoppm/pdftocairo`（pdf-render-tool）转 PNG 预览。
 全部不可用时：交付 SVG 源文件，导出件状态记 `failed` 并列出探测记录——**不伪造导出件**。
+
+## 产物真实性与完整性（v1.6.3）
+
+- 渲染器只写本次新建的临时目录；所有检查通过后才以 `os.replace` 原子发布，
+  预存旧文件、空文件、符号链接和硬链接均不计入本次产物。
+- PDF 必须非空且有 `%PDF`；PNG 必须非空且有完整 8 字节签名。
+- PNG 直接解析 IHDR 与 pHYs（含 CRC）：实际像素与画布×DPI 相符，pHYs 必须为米制且
+  换算 DPI 达到请求值；尺寸容差每轴 max(4 px, 0.5%)，DPI 容差 max(0.02, 0.1%)。
+- pdffonts 可用时，含文字的 SVG 所导出 PDF 必须有字体且全部 `emb=yes`；
+  pdffonts 不可用时明确记 `warn: cannot verify`，不伪造字体通过结论。
 
 ## 交付前自查（每项对应报告中的一条记录）
 

@@ -3,7 +3,7 @@
   "figure": {"style": "journal_double_column", "size": [7.0, 2.8], "dpi": 600, "font": "Arial"},
   "panels": [
     {"label": "a", "chart": "grouped_bar", "data": "table1.example.csv",
-     "x": "dose", "y": "response", "series": "cell_line", "error": "sem",
+     "x": "dose", "y": "response", "series": "cell_line", "error": "sem", "aggregate": "mean",
      "x_label": "Dose (nM)", "y_label": "Response (%)",
      "colors": {"LineA": "#4C78A8", "LineB": "#F58518"},
      "n_note": "n = 3",

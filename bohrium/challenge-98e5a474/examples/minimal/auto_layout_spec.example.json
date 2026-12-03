@@ -1,0 +1,17 @@
+{"_notice": "SYNTHETIC auto-layout test",
+ "layout": {"mode": "auto"},
+ "lanes": [{"id": "cytosol", "label": "Cytosol"}, {"id": "nucleus", "label": "Nucleus"}],
+ "nodes": [
+   {"id": "lig", "label": "Ligand", "group": "cytosol", "source_id": "E1"},
+   {"id": "rec", "label": "Receptor", "group": "cytosol", "source_id": "E2"},
+   {"id": "kin", "label": "Kinase", "group": "cytosol", "source_id": "E3"},
+   {"id": "alt", "label": "AltBranch", "group": "cytosol", "source_id": "E4"},
+   {"id": "tf", "label": "Factor", "group": "nucleus", "source_id": "E5"}
+ ],
+ "edges": [
+   {"from": "lig", "to": "rec", "kind": "bind", "source_id": "R1"},
+   {"from": "rec", "to": "kin", "kind": "activate", "source_id": "R2"},
+   {"from": "rec", "to": "alt", "kind": "activate", "source_id": "R3"},
+   {"from": "kin", "to": "alt", "kind": "parallel", "source_id": "R4"},
+   {"from": "kin", "to": "tf", "kind": "translocate", "source_id": "R5"}
+ ]}

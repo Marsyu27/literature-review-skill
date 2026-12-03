@@ -32,6 +32,8 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 
+from delivery_policy import cjk_font_issue, pptx_layout_issues, split_issues
+
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -83,6 +85,8 @@ def main():
     ap.add_argument("--template", default=None)
     ap.add_argument("--report", required=True)
     ap.add_argument("--aspect-tol", type=float, default=0.02)
+    ap.add_argument("--strict-layout", action="store_true",
+                    help="exit 2 for delivery-blocking layout warnings")
     args = ap.parse_args()
 
     ladder = list(LADDER_DEFAULT)
@@ -94,7 +98,8 @@ def main():
             if style.get(k):
                 ladder.append(style[k])
     ladder = sorted(set(ladder))
-    report = {"pptx": args.pptx, "checks": []}
+    report = {"pptx": args.pptx, "checks": [],
+              "delivery_errors": [], "layout_status": "pass"}
 
     def add(name, status, detail=""):
         report["checks"].append({"name": name, "status": status, "detail": detail})
@@ -102,6 +107,16 @@ def main():
     with zipfile.ZipFile(args.pptx) as z:
         names = set(z.namelist())
         slides = slide_parts(z)
+
+        # Delivery issues stay warnings in non-strict mode.  Existing template
+        # and structure failures below retain their original fail semantics.
+        for issue in pptx_layout_issues(z):
+            add("layout_issue", "warn", issue)
+        slide_text_parts = []
+        for slide in slides:
+            root = ET.fromstring(z.read(slide))
+            slide_text_parts.extend(t.text or "" for t in root.iter(f"{{{A}}}t"))
+        slide_text = "\n".join(slide_text_parts)
 
         # ---- 1. layout inheritance ----
         missing_layout, layout_targets = [], []
@@ -235,20 +250,32 @@ def main():
             add("fonts_match_template", "pass" if not off else "warn",
                 f"deck fonts {sorted(deck_fonts)}; not in template theme: {off or 'none'}")
 
-    report["status"] = ("failed_checks" if any(c["status"] == "fail" for c in report["checks"])
-                        else "ok_with_warnings" if any(c["status"] == "warn"
-                                                       for c in report["checks"]) else "ok")
+    font_issue = cjk_font_issue(slide_text)
+    if font_issue:
+        add("cjk_font_missing", "warn", font_issue)
+    warning_checks = [{"name": c["name"], "detail": c["detail"]}
+                      for c in report["checks"] if c["status"] == "warn"]
+    delivery_errors, _ = split_issues(warning_checks)
+    report["delivery_errors"] = delivery_errors
+    report["layout_status"] = "fail" if delivery_errors else "pass"
+    hard_fail = any(c["status"] == "fail" for c in report["checks"])
+    strict_block = args.strict_layout and bool(delivery_errors)
+    report["status"] = ("failed_checks" if hard_fail else
+                        "layout_failed" if strict_block else
+                        "ok_with_warnings" if warning_checks else "ok")
     with open(args.report, "w", encoding="utf-8") as fh:
         json.dump(report, fh, ensure_ascii=False, indent=2)
     for c in report["checks"]:
         if c["status"] != "pass":
             print(f"{c['status'].upper()}: {c['name']}: {c['detail']}", file=sys.stderr)
     print(json.dumps({"status": report["status"],
+                      "layout_status": report["layout_status"],
+                      "delivery_errors": len(delivery_errors),
                       "n_checks": len(report["checks"]),
                       "n_fail": sum(1 for c in report["checks"] if c["status"] == "fail"),
                       "n_warn": sum(1 for c in report["checks"] if c["status"] == "warn")},
                      ensure_ascii=False))
-    sys.exit(2 if report["status"] == "failed_checks" else 0)
+    sys.exit(2 if hard_fail or strict_block else 0)
 
 
 if __name__ == "__main__":

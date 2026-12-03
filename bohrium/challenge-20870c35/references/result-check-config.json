@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "reproducible": false,
+  "reports": [
+    {"name": "ledger", "file": "talk_ledger_report.json", "summary": "validity", "required": true},
+    {"name": "build", "file": "build_report.json", "summary": "warnings", "required": true},
+    {"name": "deck", "file": "deck_report.json", "summary": "status", "required": true,
+     "ok_status": ["ok", "ok_with_warnings"]}
+  ]
+}

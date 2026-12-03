@@ -59,6 +59,7 @@ office-renderer、font-discovery。脚本仅依赖 Python 3 标准库；渲染�
 ### 阶段 0：读输入、定契约
 读 `/input/case.json`：记录 `case_id`、output_contract 全部字段、图型（装置/流程/技术路线/编辑）、
 导出参数。**先交最小完整链路，再迭代**（预算 64 请求/900 秒）。
+立即用 `workflow_checkpoint.py` 建立 partial 脚手架（`--stage minimal`）；后续装置图、报告、预览生成后逐个 `--file` 追加。
 
 ### 阶段 1：结构化台账 + 校验
 ```bash
@@ -75,8 +76,8 @@ python3 /skills/weekly-skill/scripts/apparatus_ledger.py validate \
 阶段依赖无环（拓扑检查）、来源定位齐全。
 
 ### 阶段 2：布图规划
-按 references/apparatus-grammar.md 与 references/technical-route.md：
-主流向自左而右（或自上而下），装置图部件按装配关系排布并对齐接口；
+按 references/apparatus-grammar.md、technical-route.md 与 apparatus-symbols.md：先选部件符号、
+端口、介质线型和阶段路线模板；主流向自左而右（或自上而下），装置图部件按装配关系排布并对齐接口；
 流程图主序列居中、并行支路同层、循环回流走 `arc` 绕行；技术路线按阶段分泳道，
 里程碑用菱形，阶段间只画依赖声明过的输入输出箭头。
 
@@ -84,11 +85,14 @@ python3 /skills/weekly-skill/scripts/apparatus_ledger.py validate \
 ```bash
 python3 /skills/weekly-skill/scripts/route_build.py \
   --spec /app/work/route_spec.json \
-  --out /app/output/route_editable.svg --warnings-out /app/work/svg_warnings.json
+  --out /app/output/route_editable.svg --warnings-out /app/work/svg_warnings.json \
+  --strict-layout
+# 若 strict 只剩几何越界、管线穿越无关节点或标签碰撞，重跑时加 --auto-fix 再复核
 ```
 特性：端口小方块 + 端口名、介质线型（物料粗实线/能量橙色/信息蓝色虚线）、
 步骤编号圆徽标（与台账步骤对应）、回流弧线、阶段泳道与里程碑菱形、局部放大标注框。
-**编辑任务**：改 spec/SVG 中受影响元素，保留其余图层与溯源属性。
+`--auto-fix` 只调整几何并在 warnings JSON 记录 before/after，不改部件、端口、介质、来源或科学文本；
+不可修复的节点重叠/超尺寸仍保持 delivery_error。**编辑任务**：改 spec/SVG 中受影响元素，保留其余图层与溯源属性。
 
 ### 阶段 4：台账×图稿交叉校验
 ```bash
@@ -96,14 +100,16 @@ python3 /skills/weekly-skill/scripts/apparatus_ledger.py validate \
   --ledger /app/work/apparatus_ledger.json --spec /app/work/route_spec.json \
   --report /app/output/ledger_report.json
 ```
-核对：图稿元素 source_id 全部可回溯；台账连接都有去向（未画须说明）；图中步骤编号与台账一致；
-无图中独有、台账无据的连接（凭空管路检测）。
+核对：图稿元素 source_id 全部可回溯且**禁止 stage* 前缀放行**；连接的端点、端口、介质、角色
+与台账逐项一致；节点 label 匹配 name/别名、可见数值登记于 data[]，违反即 exit 2；
+台账连接都有去向（未画须说明）；图中步骤编号与台账一致；无凭空管路。
 
 ### 阶段 5：导出合规与真实预览
 ```bash
 python3 /skills/weekly-skill/scripts/export_check.py \
   --svg /app/output/route_editable.svg --out-prefix /app/output/route \
   --formats pdf,png --dpi 300 --font "Arial" --report /app/output/export_report.json
+  # 临时目录导出并原子发布；核验本次非空产物、magic、PNG 像素/DPI、PDF 字体嵌入
 pdftoppm -png -r 150 -singlefile /app/output/route.pdf /app/output/preview_route
 ```
 检查项见 references/export-compliance.md（良构、文字未转曲、字体、线宽、尺寸、DPI、CJK 字体）。
@@ -113,8 +119,20 @@ pdftoppm -png -r 150 -singlefile /app/output/route.pdf /app/output/preview_route
 ### 阶段 6：溯源与变更记录
 `provenance.json`：图元 → 台账条目 → 材料定位；编辑任务另写 `changes.json`（前后对照、依据、确认人）。
 
+### 编辑任务的未编辑部件不变式
+
+按 `references/edit-operations.md` 提供 base/edited spec 与显式 ops，运行 `scripts/edit_check.py`。
+除声明目标外，所有对象的文本、几何、样式、source_id、来源、数据引用和未知字段哈希必须不变；
+提供前后 SVG 时逐 XML 图元核验。未声明修改、增删或不支持操作 exit 2；edit_report 失败不得标 completed。
+
 ### 阶段 7：交付 result.json
 含 `case_id` 与 output_contract **全部原始字段**；模板见 references/result-contract.md。
+交付前必须运行 `python3 /skills/weekly-skill/scripts/result_check.py --case /input/case.json --result /app/output/result.json --work-dir /app/work --report /app/output/result_check.json`，
+非零退出码阻止交付；报告族由 `references/result-check-config.json` 配置为 ledger/export。
+构建与导出支持 `--strict-layout`；越界、缺字形、文本裁切、图例不一致和重叠进入 delivery_errors，
+严格模式 exit 2，result_check 始终禁止其标 completed；普通美学建议仍为 warning。
+SVG ID 使用稳定 sha256；构建指纹覆盖 spec/ledger、样式/布局、字体、数据/图片原始字节、构建器和
+渲染器版本，导出报告另记录实际渲染器版本与交付指纹。
 
 ## 5. 输入输出速查
 

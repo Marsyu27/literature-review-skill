@@ -55,7 +55,8 @@
        {"text": "12 %", "source": {"file": "paper.mock.md", "page": 4, "quote": "versus 12 %"}},
        {"text": "60 min", "source": {"file": "paper.mock.md", "page": 4, "quote": "at 60 min"}},
        {"text": "SD < 3 %", "source": {"file": "paper.mock.md", "page": 4, "quote": "SD < 3 %"}},
-       {"text": "88 %", "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal"}}],
+       {"text": "88 %", "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal"}},
+       {"text": "3 cycles", "source": {"file": "paper.mock.md", "page": 5, "quote": "3 reuse cycles"}}],
      "takeaway": "ExampleCat 显著优于对照，且重复性稳定",
      "notes": "过渡：方法讲完自然落到效果。强调：92% vs 12% 是核心数字。备答：对照充分性→p.4 空白对照+三次重复。"},
     {"seq": 5, "role": "conclusion", "title": "ExampleCat 提供了一条太阳能驱动的降解路线",
@@ -67,7 +68,8 @@
      "data_claims": [
        {"text": "92 %", "source": {"file": "paper.mock.md", "page": 1, "quote": "removed 92 %"}},
        {"text": "60 min", "source": {"file": "paper.mock.md", "page": 1, "quote": "within 60 min"}},
-       {"text": "88 %", "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal"}}],
+       {"text": "88 %", "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal"}},
+       {"text": "3 cycles", "source": {"file": "paper.mock.md", "page": 5, "quote": "3 reuse cycles"}}],
      "takeaway": "从\"转移\"到\"降解\"，且能量来自太阳光",
      "notes": "收尾：回到开头的问题——我们要的是降解不是转移。强调：路线层面的结论。备答：放大与长周期稳定性→本文未涉及，如实说明。"}
   ],

@@ -8,6 +8,15 @@ it is the factual gate: nothing enters the figure unless it is registered here w
 source locator. This validator enforces structure and cross-references; scientific
 judgement (is the relation really inhibition?) stays with the agent/judge.
 
+Beyond resolving source_ids, --spec cross-checks enforce (v1.2):
+  * edge kind must equal the referenced ledger relation's kind;
+  * edge endpoints must map back to the same entities (via node source_id);
+    activate/inhibit/translocate/indirect/flow are directional, bind/parallel not;
+  * node source_id must reference an entity whose name/aliases match the node label
+    (aliases: per-entity "aliases": [...] or top-level "aliases": {"E1": [...]});
+  * every number in node label/sublabel must appear in ledger data[] values or
+    conditions, unless the node sets "numeric_exempt": true (justify in changes.json).
+
 ledger.json schema:
 {
   "case_id": "...",                       # copied from /input/case.json
@@ -31,11 +40,49 @@ Exit 0 = valid (warnings allowed), 2 = invalid.
 """
 import argparse
 import json
+import os
+import re
 import sys
 
-REL_KINDS = {"activate", "inhibit", "bind", "translocate", "indirect",
-             "contains", "flow", "parallel"}
+# Single source of truth: references/relation-kinds.json (shared with svg_schematic.py).
+# The built-in set below is only an emergency fallback and mirrors that file; if the
+# resource file is present it always wins.
+DEFAULT_VOCAB = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "..", "references", "relation-kinds.json")
+FALLBACK_KINDS = {"activate", "inhibit", "bind", "translocate", "indirect",
+                  "contains", "flow", "parallel"}
+
+
+def load_rel_kinds(vocab_path, warnings):
+    path = vocab_path or DEFAULT_VOCAB
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fh:
+            vocab = json.load(fh)
+        kinds = set(vocab.get("kinds", {}))
+        if not kinds:
+            raise SystemExit(f"ERROR: vocabulary file {path} has no kinds")
+        return kinds
+    warnings.append(f"vocabulary file not found at {path}; using built-in fallback "
+                    f"(kept identical to references/relation-kinds.json)")
+    return set(FALLBACK_KINDS)
+
+
 SRC_KEYS = ("file", "page", "section", "quote")
+# Numeric tokens not glued to letters/digits (EGFR/pY1068 etc. are not data values).
+NUM_RE = re.compile(r"(?<![A-Za-z0-9])\d+(?:\.\d+)?(?![A-Za-z0-9])")
+
+
+def norm_name(s):
+    """Normalize a name for matching: ignore whitespace and case."""
+    return re.sub(r"\s+", "", str(s or "")).casefold()
+
+
+def registered_numbers(data):
+    nums = set()
+    for d in data:
+        for v in (str(d.get("value", "")), str(d.get("condition", ""))):
+            nums.update(NUM_RE.findall(v))
+    return nums
 
 
 def check_source(src, where, errors, warnings):
@@ -47,8 +94,11 @@ def check_source(src, where, errors, warnings):
                         f"so the element can be independently re-checked")
 
 
-def validate(ledger, spec, report):
-    errors, warnings = [], []
+def validate(ledger, spec, report, rel_kinds=None):
+    errors = []
+    warnings = report.get("warnings", [])
+    if rel_kinds is None:
+        rel_kinds = load_rel_kinds(None, warnings)
     if not isinstance(ledger, dict):
         errors.append("ledger root must be a JSON object")
         report.update({"errors": errors, "warnings": warnings, "valid": False})
@@ -81,8 +131,8 @@ def validate(ledger, spec, report):
         for ep in ("from", "to"):
             if r.get(ep) not in entity_ids:
                 errors.append(f"{where}: endpoint '{r.get(ep)}' is not a registered entity")
-        if r.get("kind") not in REL_KINDS:
-            errors.append(f"{where}: kind must be one of {sorted(REL_KINDS)}, "
+        if r.get("kind") not in rel_kinds:
+            errors.append(f"{where}: kind must be one of {sorted(rel_kinds)}, "
                           f"got {r.get('kind')!r}")
         if r.get("from") == r.get("to") and r.get("kind") != "parallel":
             warnings.append(f"{where}: self-loop; confirm this is intended")
@@ -99,21 +149,91 @@ def validate(ledger, spec, report):
     if not entities:
         errors.append("ledger has no entities; extract entities from the materials first")
 
-    # cross-check: figure spec source_ids must resolve into the ledger
+    # cross-check: figure spec must agree with the ledger, not merely reference it
     if spec:
         known = seen | rel_ids | {d.get("id") for d in data}
+        ent_by_id = {e.get("id"): e for e in entities}
+        rel_by_id = {r.get("id"): r for r in relations}
+        node_by_id = {n.get("id"): n for n in spec.get("nodes", [])}
+        data_nums = registered_numbers(data)
+        # name aliases: per-entity "aliases": [...] and/or top-level "aliases": {"E1": [...]}
+        global_aliases = ledger.get("aliases", {}) or {}
+        aliases = {}
+        for eid, ent in ent_by_id.items():
+            names = {norm_name(ent.get("name"))}
+            for a in ent.get("aliases", []) or []:
+                names.add(norm_name(a))
+            for a in global_aliases.get(eid, []) or []:
+                names.add(norm_name(a))
+            aliases[eid] = names
+
         for n in spec.get("nodes", []):
+            nid = n.get("id")
             sid = n.get("source_id")
-            if sid and sid not in known:
-                errors.append(f"figure node '{n.get('id')}': source_id '{sid}' not in ledger")
             if not sid:
-                warnings.append(f"figure node '{n.get('id')}': no source_id; "
+                warnings.append(f"figure node '{nid}': no source_id; "
                                 f"register its basis in the ledger")
+                continue
+            if sid not in known:
+                errors.append(f"figure node '{nid}': source_id '{sid}' not in ledger")
+                continue
+            if sid not in ent_by_id:
+                errors.append(f"figure node '{nid}': source_id '{sid}' must reference an "
+                              f"entity, not a relation or data entry")
+                continue
+            # node label must match the entity name or a registered alias
+            label = n.get("label", "")
+            if label and norm_name(label) not in aliases[sid]:
+                expected = sorted({ent_by_id[sid].get("name", "")} |
+                                  set(ent_by_id[sid].get("aliases", []) or []) |
+                                  set(global_aliases.get(sid, []) or []))
+                errors.append(f"figure node '{nid}': label '{label}' does not match the "
+                              f"name/aliases of entity '{sid}' (allowed: {expected})")
+            # every numeric token in labels/sublabels must be registered in data[]
+            if not n.get("numeric_exempt"):
+                for field in ("label", "sublabel"):
+                    for num in NUM_RE.findall(str(n.get(field, ""))):
+                        if len(num) < 2 and "." not in num:
+                            continue  # skip single digits (step numbers etc.)
+                        if num not in data_nums:
+                            errors.append(f"figure node '{nid}': number '{num}' in "
+                                          f"{field} '{n.get(field)}' is not registered in "
+                                          f"ledger data[]; add a data entry or set "
+                                          f"numeric_exempt with justification")
+
         for ed in spec.get("edges", []):
+            efrom, eto = ed.get("from"), ed.get("to")
             sid = ed.get("source_id")
+            if efrom not in node_by_id or eto not in node_by_id:
+                errors.append(f"figure edge {efrom}->{eto}: endpoint node missing in spec")
             if sid and sid not in known:
-                errors.append(f"figure edge {ed.get('from')}->{ed.get('to')}: "
-                              f"source_id '{sid}' not in ledger")
+                errors.append(f"figure edge {efrom}->{eto}: source_id '{sid}' not in ledger")
+            if not sid:
+                warnings.append(f"figure edge {efrom}->{eto}: no source_id; "
+                                f"register its basis in the ledger")
+                continue
+            if sid not in rel_by_id:
+                errors.append(f"figure edge {efrom}->{eto}: source_id '{sid}' must reference "
+                              f"a relation, not an entity or data entry")
+                continue
+            rel = rel_by_id[sid]
+            # 1) kind must be identical to the ledger relation's kind
+            if ed.get("kind") != rel.get("kind"):
+                errors.append(f"figure edge {efrom}->{eto}: kind '{ed.get('kind')}' "
+                              f"contradicts ledger relation '{sid}' kind '{rel.get('kind')}'")
+            # 2) endpoints must map back to the same entities via node source_id
+            nf, nt = node_by_id.get(efrom, {}), node_by_id.get(eto, {})
+            ef_ent, et_ent = nf.get("source_id"), nt.get("source_id")
+            if ef_ent and et_ent:
+                actual = (ef_ent, et_ent)
+                expected = (rel.get("from"), rel.get("to"))
+                undirected = rel.get("kind") in {"parallel", "bind"}
+                if actual != expected and not (undirected and actual == expected[::-1]):
+                    errors.append(f"figure edge {efrom}->{eto}: entities {actual} do not "
+                                  f"match ledger relation '{sid}' endpoints {expected}")
+            else:
+                warnings.append(f"figure edge {efrom}->{eto}: endpoint entities cannot be "
+                                f"verified (node source_id missing)")
         # ledger coverage: registered relations that never reached the figure
         used = {ed.get("source_id") for ed in spec.get("edges", [])}
         for rid in rel_ids - used:
@@ -136,6 +256,8 @@ def main():
     ap.add_argument("--ledger", required=True)
     ap.add_argument("--spec", default=None)
     ap.add_argument("--report", required=True)
+    ap.add_argument("--vocab", default=None,
+                    help="controlled-vocabulary JSON (default: references/relation-kinds.json)")
     args = ap.parse_args()
 
     with open(args.ledger, encoding="utf-8") as fh:
@@ -145,7 +267,9 @@ def main():
         with open(args.spec, encoding="utf-8") as fh:
             spec = json.load(fh)
     report = {}
-    validate(ledger, spec, report)
+    rel_kinds = load_rel_kinds(args.vocab, report.setdefault("warnings", []))
+    validate(ledger, spec, report, rel_kinds=rel_kinds)
+    report["vocabulary"] = args.vocab or DEFAULT_VOCAB
     with open(args.report, "w", encoding="utf-8") as fh:
         json.dump(report, fh, ensure_ascii=False, indent=2)
     for e in report["errors"]:

@@ -18,14 +18,19 @@ SKILL=/skills/weekly-skill          # 本地调试替换为本仓库根目录
 W=/app/work; O=/app/output          # 本地调试替换为任意目录
 EX=$SKILL/examples/minimal
 
+# 阶段 2：从台账派生 spec（source_id/kind/端点/编码一致性由构造保证，无需手工对齐）
+python3 $SKILL/scripts/pathway_scaffold.py \
+  --ledger $EX/pathway_ledger.example.json \
+  --out $W/pathway_spec.json --report $W/scaffold_report.json
+
 # 阶段 1+4：台账校验（含命名规范与拓扑一致性），并与图稿规格交叉核对
 python3 $SKILL/scripts/pathway_ledger.py validate \
   --ledger $EX/pathway_ledger.example.json \
-  --spec $EX/pathway_spec.example.json --report $O/ledger_report.json
+  --spec $W/pathway_spec.json --report $O/ledger_report.json
 
 # 阶段 3：生成可编辑分层 SVG（膜带、修饰徽标、证据线型、基因斜体、表达量色阶）
 python3 $SKILL/scripts/pathway_build.py \
-  --spec $EX/pathway_spec.example.json \
+  --spec $W/pathway_spec.json \
   --out $O/pathway_editable.svg --warnings-out $W/svg_warnings.json
 
 # 阶段 5：导出合规 + 真实预览

@@ -1,0 +1,65 @@
+{
+  "version": "1.1.0",
+  "_notice": "Single source of truth for the relation vocabulary of sci-schematic-studio. scripts/ledger.py and scripts/svg_schematic.py both load this file at startup; do not hardcode relation kinds anywhere else. Semantics details: references/entity-relation-grammar.md.",
+  "kinds": {
+    "activate": {
+      "semantics": "正向调控、磷酸化激活、促进；方向=材料陈述的作用方向",
+      "dash": null,
+      "marker": "mk-arrow",
+      "stroke_width": 1.8,
+      "render": "line"
+    },
+    "inhibit": {
+      "semantics": "抑制、降解、阻断",
+      "dash": null,
+      "marker": "mk-tbar",
+      "stroke_width": 1.8,
+      "render": "line"
+    },
+    "bind": {
+      "semantics": "结合、形成复合物",
+      "dash": null,
+      "marker": "mk-dot",
+      "stroke_width": 1.6,
+      "render": "line"
+    },
+    "translocate": {
+      "semantics": "跨区室转运、入核/出核、分泌；应跨泳道边界",
+      "dash": "7 5",
+      "marker": "mk-open",
+      "stroke_width": 1.8,
+      "render": "line"
+    },
+    "indirect": {
+      "semantics": "间接作用、多步中间过程或证据不充分；可标注 indirect",
+      "dash": "4 4",
+      "marker": "mk-arrow",
+      "stroke_width": 1.6,
+      "render": "line"
+    },
+    "contains": {
+      "semantics": "包含、属于、组成；用嵌套分区/泳道表达，不画方向箭头",
+      "dash": null,
+      "marker": null,
+      "stroke_width": 1.2,
+      "render": "nesting"
+    },
+    "flow": {
+      "semantics": "流程步骤、物质流主通道；加粗实线箭头",
+      "dash": null,
+      "marker": "mk-arrow",
+      "stroke_width": 3.0,
+      "render": "line"
+    },
+    "parallel": {
+      "semantics": "并列、同级分支。默认：同层并列、无连线（节点须同层对齐，不画连接线与方向箭头）；可选：双实线连接（spec 边设 route=\"double\"）",
+      "dash": null,
+      "marker": null,
+      "stroke_width": 1.8,
+      "render": "parallel",
+      "default_route": "none",
+      "allowed_routes": ["none", "double"],
+      "alignment_tolerance_px": 2.0
+    }
+  }
+}

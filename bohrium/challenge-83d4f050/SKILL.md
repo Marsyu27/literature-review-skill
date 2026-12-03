@@ -58,6 +58,8 @@ office-renderer、font-discovery（见 `environment/resources.yaml`）。脚本�
 ### 阶段 0：读输入、定契约
 读 `/input/case.json`：记录 `case_id`、output_contract 全部字段、要求的图型范围（通路/机制/编辑）、
 导出参数。用 pdf-text-tool 抽取材料文本。**先交最小完整链路，再迭代**（预算 64 请求/900 秒）。
+立即用 `workflow_checkpoint.py` 建立 partial 脚手架（`--stage minimal`，report 写 checkpoint_minimal.json）；
+后续通路图、报告、预览生成后逐个 `--file` 追加。
 
 ### 阶段 1：实体/相互作用台账 + 命名校验
 ```bash
@@ -74,20 +76,37 @@ python3 /skills/weekly-skill/scripts/pathway_ledger.py validate \
   校验器自动核对：转运关系的两端区室不同、结合伙伴同区室、端点实体已登记。
 - `data[]`：入图数值（表达量、显著性、置信度、时间点）含单位与来源。
 
-### 阶段 2：拓扑布局规划
-按 references/pathway-layout.md：胞外→膜→胞质→核自上而下分区；膜用 `style: "membrane"` 双线条带，
-跨膜节点 `transmembrane: true` 必须骑跨膜带（校验器检查）；上下游=信号流向；分支同层对齐；
-反馈环用 `route: "arc"` 绕行主通路；图面元素过多（>15 节点）时分子图而不是硬挤。
+### 阶段 2：拓扑布局规划 + 从台账派生 spec
+按 references/pathway-layout.md 与 references/pathway-patterns.md 识别线性、并行分支、反馈环、
+多区室转运、数据编码叠加五类模式；胞外→膜→胞质→核自上而下分区；上下游=信号流向；分支同层对齐；
+反馈环用 `route: "arc"` 绕行；图面元素过多（>15 节点）时分子图而不是硬挤。
+
+**spec 不要手写**：spec 与台账重复承载实体/关系/编码，手写需在最小示例中对齐 43 个一致性点
+（每点错一处 `validate` 即 exit 2）。用台账派生，使 source_id/label/kind/端点/编码一致性由构造保证：
+
+```bash
+python3 /skills/weekly-skill/scripts/pathway_scaffold.py \
+  --ledger /app/work/pathway_ledger.json \
+  --out /app/work/pathway_spec.json --report /app/work/scaffold_report.json
+```
+
+派生稿只含台账已声明的内容（不补造实体/关系/数据）；泳道、跨膜骑跨、自转运双节点、反馈绕行、
+编码接线、图例自动生成，几何为建议值。仅在需要调整布局时编辑坐标（几何改动不破坏台账一致性），
+科学内容一律回台账改、改完重跑 scaffold，不在 spec 里改科学字段。
 
 ### 阶段 3：生成可编辑 SVG
 ```bash
 python3 /skills/weekly-skill/scripts/pathway_build.py \
   --spec /app/work/pathway_spec.json \
-  --out /app/output/pathway_editable.svg --warnings-out /app/work/svg_warnings.json
+  --out /app/output/pathway_editable.svg --warnings-out /app/work/svg_warnings.json \
+  --strict-layout
+# 若 strict 只剩节点/图例越界、边穿无关节点或标签碰撞，重跑时加 --auto-fix 再复核
 ```
 特性：基因名斜体（`entity_class: gene` 自动处理）；修饰徽标（modify 边带 P/Ub 小圆标）；
 证据线型；膜带与区室；节点填充色按表达量色阶（`encoding.fill_scale`，色阶图例自动生成并带
-`source_id` 回指台账数据）；边框宽度编码显著性。**编辑任务**：改 spec/SVG 中受影响元素，保留其余图层。
+`source_id` 回指台账数据）；边框宽度编码显著性。`--auto-fix` 只移动几何（节点/图例钳入画布、
+边绕行无关节点、标签避碰）并在 warnings JSON 记录 before/after，绝不改实体、关系、来源或科学文本；
+无法修复的重叠/超尺寸仍保持 delivery_error。**编辑任务**：改 spec/SVG 中受影响元素，保留其余图层。
 
 ### 阶段 4：台账×图稿交叉校验
 ```bash
@@ -95,14 +114,16 @@ python3 /skills/weekly-skill/scripts/pathway_ledger.py validate \
   --ledger /app/work/pathway_ledger.json --spec /app/work/pathway_spec.json \
   --report /app/output/ledger_report.json
 ```
-核对：图稿节点/边的 source_id 都在台账；台账关系都有去向（未画的须说明）；节点区室与泳道一致；
-色阶/线宽编码的 source_id 指向台账数据条目。
+核对：图稿节点/边的 source_id 都在台账；**边 kind 与台账关系一致、端点经节点 source_id 回指一致、
+节点 label 与实体 name/别名一致、可见数值与 data[] 一致（含单位）**，违反即 exit 2；
+台账关系都有去向（未画的须说明）；节点区室与泳道一致；色阶/线宽编码的 source_id 指向台账数据条目。
 
 ### 阶段 5：导出合规与真实预览
 ```bash
 python3 /skills/weekly-skill/scripts/export_check.py \
   --svg /app/output/pathway_editable.svg --out-prefix /app/output/pathway \
   --formats pdf,png --dpi 300 --font "Arial" --report /app/output/export_report.json
+  # 临时目录导出并原子发布；核验本次非空产物、magic、PNG 像素/DPI、PDF 字体嵌入
 pdftoppm -png -r 150 -singlefile /app/output/pathway.pdf /app/output/preview_pathway
 ```
 检查项见 references/export-compliance.md（良构、文字未转曲、字体、线宽、尺寸、DPI）。
@@ -113,10 +134,22 @@ pdftoppm -png -r 150 -singlefile /app/output/pathway.pdf /app/output/preview_pat
 `provenance.json`：图元 id → 台账条目 → 材料定位（文件/页/摘录）；
 编辑任务另写 `changes.json`（修改前后、依据来源、确认人）。
 
+### 编辑任务的未编辑部件不变式
+
+按 `references/edit-operations.md` 提供 base/edited spec 与显式 ops，运行 `scripts/edit_check.py`。
+除声明目标外，所有对象的文本、几何、样式、source_id、来源、数据引用和未知字段哈希必须不变；
+提供前后 SVG 时逐 XML 图元核验。未声明修改、增删或不支持操作 exit 2；edit_report 失败不得标 completed。
+
 ### 阶段 7：交付 result.json
 含 `case_id` 与 output_contract **全部原始字段**；模板见 references/result-contract.md：
 status（completed/partial/failed）+ limits、files、sources（含材料版本）、uncertainty、
-checks（来自真实报告文件）。
+checks（来自真实报告文件）。组装后必须运行
+`python3 /skills/weekly-skill/scripts/result_check.py --case /input/case.json --result /app/output/result.json --work-dir /app/work --report /app/output/result_check.json`；
+非零退出码阻止交付。报告族配置见 `references/result-check-config.json`（ledger/export）。
+构建与导出支持 `--strict-layout`；越界、缺字形、文本裁切、图例不一致和重叠进入 delivery_errors，
+严格模式 exit 2，result_check 始终禁止其标 completed；普通美学建议仍为 warning。
+SVG ID 使用稳定 sha256；构建指纹覆盖 spec/ledger、样式/布局、字体、数据/图片原始字节、构建器和
+渲染器版本，导出报告另记录实际渲染器版本与交付指纹。
 
 ## 5. 输入输出速查
 

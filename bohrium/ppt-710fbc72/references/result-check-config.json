@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "reproducible": false,
+  "reports": [
+    {"name": "ledger", "file": "ledger_report.json", "summary": "validity", "required": true},
+    {"name": "build", "file": "build_report.json", "summary": "warnings", "required": true},
+    {"name": "template", "file": "tpl_report.json", "summary": "status", "required": true,
+     "ok_status": ["ok", "ok_with_warnings"]},
+    {"name": "deck", "file": "deck_report.json", "summary": "status", "required": true,
+     "ok_status": ["ok", "ok_with_warnings"]}
+  ]
+}

@@ -57,11 +57,18 @@ Python 3 标准库与 matplotlib；渲染器运行时自动探测。
 ### 阶段 0：读输入、定契约
 读 `/input/case.json`：记录 `case_id`、output_contract 全部字段、要求的图型/面板数/导出参数
 （格式、尺寸、分辨率、色彩、是否多面板）。**先交最小完整链路，再迭代**（预算 64 请求/900 秒）。
+立即运行 `workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint"` 建立 partial 脚手架；
+之后每生成主产物用 `--file` 追加，最终由 result_check 决定是否 completed。
 
 ### 阶段 1：源数据剖析与字段登记
 ```bash
 python3 /skills/weekly-skill/scripts/data_profile.py \
   --data /input/<源数据表.csv> --report /app/work/data_profile.json
+# 规划具体图型后，必须再带绘图上下文复跑一次，读取重复键/缺失类别/聚合建议：
+python3 /skills/weekly-skill/scripts/data_profile.py \
+  --data /input/<源数据表.csv> --report /app/work/data_profile.plot.json \
+  --chart grouped_bar --x dose --y response --series cell_line --error sem \
+  --expected-categories 0,10,100
 ```
 确认：列名与案例要求的字段一一对应（**科学实体名称逐字符核对源表，不凭记忆拼写**）、数值列类型、
 缺失值、量级（跨 3 个数量级以上需在图中用对数轴或科学记数并注明）。
@@ -83,6 +90,11 @@ python3 /skills/weekly-skill/scripts/chart_build.py \
 输出 `figure.svg`（文字可编辑）、`figure.pdf`（字体嵌入）、`figure.png`（默认 600 dpi）与
 **`figure.mapping.json`**：每个面板每个系列 → 图例名、颜色、x/y 列、**源数据行号列表**、
 误差列、显著性标记——支持从图元回溯到行、从行定位到图元。数据更新后重跑同一命令即同步重绘。
+**重复 `(x,series)`、重复 x 点或热图 cell 默认报错**，必须显式设置面板 `aggregate`
+（mean/sum/median/min/max/first）；但先运行带上下文的 `data_profile.py`，只采用其
+`recommended_spec_fields` 中有依据的建议（如 n=3 且 SEM 列一致时 mean；n<3 或误差不一致时改散点）。
+聚合后 mapping 保留全部来源行、replicates 与 `figure_note`，图注必须如实写聚合方法和误差列含义。
+重复行误差值不一致时仍报错，不得静默取首行或覆盖。
 
 ### 阶段 4：标注校验
 ```bash
@@ -105,16 +117,30 @@ pdftoppm -png -r 150 -singlefile /app/output/figure.pdf /app/output/preview_figu
 ```
 检查项见 references/export-compliance.md（良构、文字未转曲、字体、线宽≥0.5 pt、栏宽、DPI）。
 渲染器探测链 rsvg-convert → inkscape → cairosvg → LibreOffice → pdftoppm；**全部不可用时如实记录
-export_failed 并保留 SVG 源文件，不伪造导出件或预览**。
+export_failed 并保留 SVG 源文件，不伪造导出件或预览**。导出先写临时目录、核验后原子替换；
+只接受本次非空产物，检查 PDF/PNG magic、PNG 像素/DPI 与 PDF 字体嵌入，旧文件不计入。
 
 ### 阶段 6：溯源与变更记录
 `/app/output/` 下写 `provenance.json`（图元 → 字段/行号 → 源文件版本，聚合 figure.mapping.json 与
 data_map.json）；编辑任务另写 `changes.json`（修改前后、依据、确认人）。
 
+### 编辑任务的未编辑部件不变式
+
+按 `references/edit-operations.md` 提供 base/edited spec 与显式 ops，运行 `scripts/edit_check.py`。
+除声明目标外，所有对象的文本、几何、样式、source_id、来源、数据引用和未知字段哈希必须不变；
+提供前后 SVG 时逐 XML 图元核验。未声明修改、增删或不支持操作 exit 2；edit_report 失败不得标 completed。
+
 ### 阶段 7：交付 result.json
 `/app/output/result.json` 含 `case_id` 与 output_contract **全部原始字段**；模板见
 references/result-contract.md：`status`（completed/partial/failed）+ `limits`、`files`、`sources`
 （含数据版本）、`uncertainty`、`checks`（来自真实报告文件，不手写伪造成绩）。
+组装后必须运行交付门禁，非零退出码阻止交付：
+`python3 /skills/weekly-skill/scripts/result_check.py --case /input/case.json --result /app/output/result.json --work-dir /app/work --report /app/output/result_check.json`。
+本题报告族由 `references/result-check-config.json` 配置为 annotation/export。
+构建/标注/导出脚本支持 `--strict-layout`；越界、缺字形、文本裁切、图例不一致和重叠写入
+`delivery_errors`，严格模式 exit 2，result_check 始终禁止其标 completed；普通美学建议仍为 warning。
+每次构建写 `<out>.fingerprint.json`，覆盖 spec/ledger、样式、字体、源数据/图片原始字节、构建器
+与渲染器版本；Matplotlib 固定 hashsalt、去除墙钟日期，导出报告记录实际渲染器版本和交付指纹。
 
 ## 5. 输入输出速查
 
@@ -134,6 +160,7 @@ references/result-contract.md：`status`（completed/partial/failed）+ `limits`
 | 标签过长/类别过多 | annotate_check 预警；旋转刻度标签或缩短（保持与源表一致的缩写并记录） |
 | 字体缺失 | font-discovery/fc-list 查同族替代并记录；SVG 保留原字体声明 |
 | 中文标签无 CJK 字体 | 警告乱码风险；用可用 CJK 字体（如 Noto Sans CJK/WenQuanYi）或经确认改英文标注，二选一必记录 |
+| CJK 标签字体回退（自动） | chart_build.py 检测标签/数据中的 CJK 字符后，按 Noto Sans CJK SC/JP → Source Han Sans → WenQuanYi → SimHei → Microsoft YaHei 顺序把可用字体置于 `font.family` 候选列表前部并关闭 unicode minus；全部不可用时记录 `cjk_font_missing` 警告 |
 | 显著性/误差声明与数据冲突 | 以源数据列为准；冲突写 uncertainty，不静默改图 |
 | 无可用渲染器 | 交付 SVG + 报告 export_failed；不输出伪装位图 |
 | 预算紧张 | 先交单面板最小完整链路，再扩多面板与精修样式 |
@@ -145,7 +172,10 @@ chart_spec 与完整命令序列、预期产物清单与异常自测方法。首
 
 ## 8. 维护信息
 
-- 版本 1.0.0（2026-11，Playground 周赛提交版）。依赖：Python ≥3.8 标准库 + matplotlib。
+- 版本 1.1.0（2026-12，CJK 图表字体回退与字体探测修复版）。依赖：Python ≥3.8 标准库 + matplotlib。
+  v1.1：chart_build.py 自动 CJK 字体回退（含 cjk_font_missing 警告）；export_check.py 全量读取
+  fc-list 输出，fc-list 失败记 cannot verify。
+- 版本 1.0.0（2026-11，Playground 周赛提交版）。
 - 复用：styles/ 期刊预设、annotation-checklist、export 预设可直接搬到其他绘图任务。
 - 已知边界：统计方法选择不在范围内；箱线图按源数据原始行计算，样本量过小（n<3）时提示改散点；
   热图色阶默认线性，发散色阶需在 spec 显式声明中心值。

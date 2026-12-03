@@ -24,7 +24,13 @@ layer that this challenge is about:
 
 Usage:
   python3 talk_ledger.py validate --ledger L.json --assets DIR --report R.json
-Exit 0 = valid (warnings allowed), 2 = invalid.
+  python3 talk_ledger.py repair --ledger L.json --assets DIR \
+      --repaired-ledger OUT.json --report R.json
+Exit 0 = valid (warnings allowed), 2 = invalid. The repair subcommand only
+fills unambiguous missing numeric source evidence (numeric_repair.py); it
+never weakens validation and preserves the tailored talk fields (goal,
+audience, strength, qa) verbatim. Repair exits 0 with unresolved items,
+2 on input/IO/schema errors.
 """
 import argparse
 import json
@@ -44,7 +50,10 @@ BG_CEILING = {"reviewers": 0.25, "defense": 0.30, "group": 0.40,
 SPINE = ["title", "background", "methods", "results", "discussion", "conclusion"]
 MAX_BULLETS = 6
 MAX_BULLET_CHARS = 110
-NUM_RE = re.compile(r"\d+(?:\.\d+)?")
+
+from numeric_validation import (extract_numbers, nonempty, number_keys,
+                                same_file_page, source_complete,
+                                validate_numeric_coverage)
 
 
 def tokenize(s):
@@ -98,6 +107,26 @@ def validate(ledger, assets_dir, report):
     if minutes and len(main_slides) > int(minutes) + 3:
         warnings.append(f"{len(main_slides)} main slides for {minutes} minutes "
                         f"(> ~1 slide/min); compress or move detail to backup")
+
+    # A declared slide/page budget is a hard contract limit, not an advisory.
+    # max_main_slides caps the main narrative only; max_slides/max_pages/slide_limit/
+    # page_limit caps the whole deck (backup pages included).
+    for cap_key, counted, label in (
+            ("max_slides", slides, "deck"),
+            ("max_pages", slides, "deck"),
+            ("slide_limit", slides, "deck"),
+            ("page_limit", slides, "deck"),
+            ("max_main_slides", main_slides, "main narrative")):
+        cap = meta.get(cap_key)
+        if isinstance(cap, str) and cap.strip().isdigit():
+            cap = int(cap)
+        if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0:
+            if len(counted) > cap:
+                errors.append(f"{len(counted)} {label} slides exceed the declared "
+                              f"{cap_key}={cap}; cut slides or move detail out "
+                              f"(layout_repair.py --max-slides {cap} inserts only "
+                              "while room remains)")
+            break
 
     # ---------- narrative spine order ----------
     main_roles = [s.get("role") for s in main_slides]
@@ -156,9 +185,14 @@ def validate(ledger, assets_dir, report):
                 errors.append(f"{where}: figure '{fpath}' lacks the paper page it comes from")
             if not src.get("figure"):
                 warnings.append(f"{where}: figure '{fpath}' has no figure number")
-        for d in s.get("data_claims", []):
-            if not d.get("source", {}).get("page"):
-                errors.append(f"{where}: data claim '{str(d.get('text'))[:24]}…' lacks page source")
+        for i, d in enumerate(s.get("data_claims", [])):
+            src = d.get("source", {})
+            if not isinstance(src, dict):
+                src = {}
+            for field in ("file", "page", "quote"):
+                if not nonempty(src.get(field)):
+                    errors.append(f"{where}: data_claims[{i}] "
+                                  f"'{str(d.get('text'))[:24]}…' requires nonempty source.{field}")
 
         # claim strength annotation and calibration
         if role in {"results", "discussion", "conclusion", "limitations"}:
@@ -181,15 +215,9 @@ def validate(ledger, assets_dir, report):
                     warnings.append(f"{where}: strength=preliminary but no limitation is "
                                     f"recorded (uncertainties[] or notes); state the limit")
 
-        # numeric coverage
-        claimed = set()
-        for d in s.get("data_claims", []):
-            claimed.update(NUM_RE.findall(str(d.get("text", ""))))
-        for b in bullets:
-            for num in NUM_RE.findall(b.get("text", "")):
-                if num not in claimed and len(num) >= 2:
-                    warnings.append(f"{where}: number '{num}' in bullet "
-                                    f"'{b['text'][:24]}…' not covered by any data_claim")
+        # Strict value+unit+source coverage for every builder-visible field.
+        # Speaker notes are not visible and are not numerically scanned.
+        errors.extend(validate_numeric_coverage(s, where, meta))
 
         # notes present and not a copy
         notes = (s.get("notes") or "").strip()
@@ -225,12 +253,26 @@ def validate(ledger, assets_dir, report):
             if not src.get("page"):
                 errors.append(f"qa {qid}: answer point '{str(p.get('text'))[:24]}…' "
                               f"lacks page source")
-            for num in NUM_RE.findall(str(p.get("text", ""))):
-                if len(num) >= 2 and not any(num in str(d.get("text", ""))
-                                             for s in slides
-                                             for d in s.get("data_claims", [])):
-                    warnings.append(f"qa {qid}: number '{num}' in an answer point is not "
-                                    f"registered in any slide's data_claims; keep口径一致")
+            for token in extract_numbers(str(p.get("text", ""))):
+                key = token["key"]
+                registered = []
+                for s in slides:
+                    for d in s.get("data_claims", []):
+                        dsrc = d.get("source", {})
+                        if not isinstance(dsrc, dict) or not source_complete(dsrc):
+                            continue
+                        if key in number_keys(str(d.get("text", ""))) \
+                                and key in number_keys(dsrc.get("quote", "")):
+                            registered.append(dsrc)
+                if not registered:
+                    errors.append(f"qa {qid}: number '{token['raw']}' in an answer point "
+                                  f"is not registered by a source-backed data_claim")
+                elif not any(same_file_page(src, dsrc) for dsrc in registered):
+                    errors.append(f"qa {qid}: number '{token['raw']}' source.file/page "
+                                  f"does not match its data_claim source")
+                if nonempty(src.get("quote")) and key not in number_keys(src.get("quote", "")):
+                    errors.append(f"qa {qid}: number '{token['raw']}' is absent with the "
+                                  f"same value/unit from the answer point source.quote")
         bs = q.get("backup_slide")
         if bs is not None and bs not in backup_seqs:
             errors.append(f"qa {qid}: backup_slide {bs} does not reference a backup slide "
@@ -252,11 +294,31 @@ def validate(ledger, assets_dir, report):
 
 def main():
     ap = argparse.ArgumentParser(description="Validate a talk-content ledger.")
-    ap.add_argument("cmd", choices=["validate"])
-    ap.add_argument("--ledger", required=True)
-    ap.add_argument("--assets", default=".")
-    ap.add_argument("--report", required=True)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    pv = sub.add_parser("validate", help="strictly validate the ledger")
+    pv.add_argument("--ledger", required=True)
+    pv.add_argument("--assets", default=".")
+    pv.add_argument("--report", required=True)
+    pr = sub.add_parser("repair", help="safely fill missing numeric source "
+                                       "evidence (never invents page/quote)")
+    pr.add_argument("--ledger", required=True)
+    pr.add_argument("--assets", required=True)
+    pr.add_argument("--repaired-ledger", required=True)
+    pr.add_argument("--report", required=True)
     args = ap.parse_args()
+    if args.cmd == "repair":
+        from numeric_repair import run_repair
+        report, code = run_repair(args.ledger, args.assets,
+                                  args.repaired_ledger, args.report)
+        for w in report["warnings"]:
+            print(f"WARN: {w}", file=sys.stderr)
+        for e in report["errors"]:
+            print(f"ERROR: {e}", file=sys.stderr)
+        print(json.dumps({"exit": code, "counts": report.get("counts", {}),
+                          "n_warnings": len(report["warnings"]),
+                          "n_errors": len(report["errors"])},
+                         ensure_ascii=False))
+        sys.exit(code)
     with open(args.ledger, encoding="utf-8") as fh:
         ledger = json.load(fh)
     report = {}

@@ -1,0 +1,13 @@
+{
+  "_notice": "SYNTHETIC EXAMPLE for layout QA demonstration (edge crossing + avoid_nodes), not a formal case.",
+  "canvas": {"width": 700, "height": 400},
+  "nodes": [
+    {"id": "A", "shape": "box", "label": "A", "x": 40, "y": 160, "w": 100, "h": 60, "source_id": "E1"},
+    {"id": "B", "shape": "box", "label": "B", "x": 300, "y": 160, "w": 100, "h": 60, "source_id": "E2"},
+    {"id": "C", "shape": "box", "label": "C", "x": 560, "y": 160, "w": 100, "h": 60, "source_id": "E3"}
+  ],
+  "edges": [
+    {"from": "A", "to": "C", "kind": "activate", "label": "long label crossing B",
+     "avoid_nodes": true, "source_id": "R1"}
+  ]
+}

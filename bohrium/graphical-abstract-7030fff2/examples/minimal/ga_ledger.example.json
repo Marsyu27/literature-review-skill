@@ -18,13 +18,14 @@
        "source": {"file": "materials.mock.md", "section": "sentence 4", "quote": "a promising candidate for solar-driven wastewater treatment"}}]}
   ],
   "entities": [
-    {"id": "E1", "name": "ExampleDye wastewater", "type": "sample",
+    {"id": "E1", "name": "ExampleDye wastewater", "type": "sample", "aliases": ["ExampleDye"],
      "source": {"file": "materials.mock.md", "section": "sentence 1", "quote": "ExampleDye wastewater resists biodegradation"}},
     {"id": "E2", "name": "ExampleCat", "type": "material",
      "source": {"file": "materials.mock.md", "section": "sentence 2", "quote": "the photocatalyst ExampleCat"}},
     {"id": "E3", "name": "Clean water", "type": "sample",
      "source": {"file": "materials.mock.md", "section": "sentence 4", "quote": "degrades ExampleDye to clean water"}},
     {"id": "E4", "name": "Catalyst synthesis", "type": "process",
+     "aliases": ["ExampleCat synthesis"],
      "source": {"file": "materials.mock.md", "section": "sentence 2", "quote": "We synthesized the photocatalyst ExampleCat"}},
     {"id": "E5", "name": "Simulated sunlight", "type": "process",
      "source": {"file": "materials.mock.md", "section": "sentence 2", "quote": "evaluated it under simulated sunlight"}},

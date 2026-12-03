@@ -3,19 +3,22 @@
 
 Part of the bio-pathway-studio skill. Pure Python 3 stdlib.
 
-Three validation layers (references/bio-entity-naming.md, interaction-grammar.md):
+Four validation layers (references/bio-entity-naming.md, interaction-grammar.md):
   1. structure: sources registered, endpoints exist, controlled vocabularies respected
   2. nomenclature: gene/protein/complex writing conventions per organism, alias collisions,
      gene-vs-protein same-name disambiguation
   3. topology/consistency: translocation partners in different compartments, binding
      partners co-localised, figure spec source_ids resolve into the ledger, node
      compartments match lanes, encodings trace to ledger data entries
+  4. spec semantics: edge kinds/endpoints agree with relations, node labels agree with
+     entity names/aliases, and numeric node/panel labels trace to data values/conditions
 
 Usage:
   python3 pathway_ledger.py validate --ledger L.json [--spec S.json] --report R.json
 Exit 0 = valid (warnings allowed), 2 = invalid.
 """
 import argparse
+from decimal import Decimal, InvalidOperation
 import json
 import re
 import sys
@@ -26,6 +29,74 @@ ENTITY_CLASSES = {"gene", "protein", "complex", "metabolite", "rna", "cell",
                   "compartment", "process"}
 EVIDENCE = {"strong", "putative", "uncertain"}
 MODS = {"P", "Ub", "Ac", "Me", "G", "?"}
+
+# Numeric tokens embedded in identifiers (EGFR2, pY1068, IL6) are not data values.
+NUM_RE = re.compile(r"(?<![A-Za-z0-9])[-+]?(?:\d+(?:\.\d*)?|\.\d+)"
+                    r"(?:[eE][-+]?\d+)?(?![A-Za-z0-9])")
+UNIT_RE = re.compile(r"\s*(%|‰|[A-Za-zµμ]+(?:\s*/\s*[A-Za-zµμ]+)?)")
+
+
+def norm_name(s):
+    """Normalize entity names/aliases while preserving all non-whitespace characters."""
+    return re.sub(r"\s+", "", str(s or "")).casefold()
+
+
+def norm_unit(s):
+    return re.sub(r"\s+", "", str(s or "")).replace("μ", "µ").casefold()
+
+
+def canonical_number(token):
+    """Make 92, 92.0 and 9.2e1 comparable without using floating-point equality."""
+    try:
+        value = Decimal(str(token))
+        if not value.is_finite():
+            return str(token)
+        normalized = format(value.normalize(), "f")
+        return "0" if Decimal(normalized) == 0 else normalized
+    except InvalidOperation:
+        return str(token)
+
+
+def numeric_tokens(text):
+    """Yield (canonical value, normalized visible unit, original token) from text."""
+    text = "" if text is None else str(text)
+    for match in NUM_RE.finditer(text):
+        unit_match = UNIT_RE.match(text, match.end())
+        unit = unit_match.group(1) if unit_match else ""
+        yield canonical_number(match.group()), norm_unit(unit), match.group()
+
+
+def registered_numbers(data):
+    """Register numeric values (with data.unit) and numeric conditions (with inline units)."""
+    entries = []
+
+    def add(raw, default_unit, data_id, field):
+        for number, inline_unit, _ in numeric_tokens(raw):
+            entries.append({"number": number, "unit": inline_unit or norm_unit(default_unit),
+                            "data_id": data_id, "field": field})
+
+    for d in data:
+        add(d.get("value", ""), d.get("unit", ""), d.get("id"), "value")
+        add(d.get("condition", ""), "", d.get("id"), "condition")
+    return entries
+
+
+def check_numeric_text(text, where, entries, errors, default_unit="", skip_single=False):
+    """Require visible numbers and any visible units to occur in the selected ledger data."""
+    for number, inline_unit, original in numeric_tokens(text):
+        if skip_single and re.fullmatch(r"[-+]?\d", original):
+            continue  # panel/step numbering is structural, not experimental data
+        unit = inline_unit or norm_unit(default_unit)
+        candidates = [d for d in entries if d["number"] == number]
+        value_text = f"{original}{(' ' + unit) if unit else ''}"
+        if not candidates:
+            errors.append(f"{where}: number '{value_text}' is not registered in ledger data[] "
+                          f"values/conditions")
+            continue
+        if unit and not any(d["unit"] == unit for d in candidates):
+            expected = sorted({d["unit"] for d in candidates if d["unit"]})
+            errors.append(f"{where}: number '{value_text}' has no matching value/unit in "
+                          f"ledger data[] (registered units: {expected})")
 
 
 def check_source(src, where, errors, warnings):
@@ -139,35 +210,101 @@ def validate(ledger, spec, report):
         errors.append("ledger has no entities; extract entities from the materials first")
 
     if spec:
-        known = entity_ids | rel_ids | {d.get("id") for d in data}
+        data_ids = {d.get("id") for d in data}
+        known = entity_ids | rel_ids | data_ids
+        ent_by_id = {e.get("id"): e for e in entities}
+        rel_by_id = {r.get("id"): r for r in relations}
+        node_by_id = {n.get("id"): n for n in spec.get("nodes", [])}
+        data_nums = registered_numbers(data)
+        global_aliases = ledger.get("aliases", {}) or {}
+        aliases = {}
+        for eid, ent in ent_by_id.items():
+            names = {norm_name(ent.get("name"))}
+            names.update(norm_name(a) for a in ent.get("aliases", []) or [])
+            names.update(norm_name(a) for a in global_aliases.get(eid, []) or [])
+            aliases[eid] = names
+
         lanes = {ln.get("id") for ln in spec.get("lanes", [])}
         # entities that translocate legitimately appear in more than one compartment lane
         mobile = {r.get("from") for r in relations if r.get("kind") == "translocate"} | \
                  {r.get("to") for r in relations if r.get("kind") == "translocate"}
         for n in spec.get("nodes", []):
+            nid = n.get("id")
             sid = n.get("source_id")
-            if sid and sid not in known:
-                errors.append(f"figure node '{n.get('id')}': source_id '{sid}' not in ledger")
+            ent = ent_by_id.get(sid)
             if not sid:
-                warnings.append(f"figure node '{n.get('id')}': no source_id; register its basis")
+                warnings.append(f"figure node '{nid}': no source_id; register its basis")
+            elif sid not in known:
+                errors.append(f"figure node '{nid}': source_id '{sid}' not in ledger")
+            elif ent is None:
+                errors.append(f"figure node '{nid}': source_id '{sid}' must reference an "
+                              f"entity, not a relation or data entry")
+            else:
+                label = n.get("label", "")
+                if label and norm_name(label) not in aliases[sid]:
+                    expected = sorted({ent.get("name", "")} |
+                                      set(ent.get("aliases", []) or []) |
+                                      set(global_aliases.get(sid, []) or []))
+                    errors.append(f"figure node '{nid}': label '{label}' does not match the "
+                                  f"name/aliases of entity '{sid}' (allowed: {expected})")
+            if not n.get("numeric_exempt"):
+                for field in ("label", "sublabel"):
+                    check_numeric_text(n.get(field, ""),
+                                       f"figure node '{nid}' {field}", data_nums, errors)
+
             grp = n.get("group")
             if grp and grp not in lanes:
-                warnings.append(f"figure node '{n.get('id')}': group '{grp}' is not a declared lane")
-            ent = next((e for e in entities if e.get("id") == sid), None)
+                warnings.append(f"figure node '{nid}': group '{grp}' is not a declared lane")
             if ent and ent.get("compartment") and grp and ent["compartment"] != grp \
                     and not n.get("transmembrane") and sid not in mobile:
-                warnings.append(f"figure node '{n.get('id')}': ledger compartment "
+                warnings.append(f"figure node '{nid}': ledger compartment "
                                 f"'{ent['compartment']}' != lane group '{grp}'")
+        for panel in spec.get("panels", []):
+            if not panel.get("numeric_exempt"):
+                check_numeric_text(panel.get("label", ""),
+                                   f"figure panel '{panel.get('label', '')}' label",
+                                   data_nums, errors, skip_single=True)
+
         for ed in spec.get("edges", []):
+            efrom, eto = ed.get("from"), ed.get("to")
             sid = ed.get("source_id")
-            if sid and sid not in known:
-                errors.append(f"figure edge {ed.get('from')}->{ed.get('to')}: "
-                              f"source_id '{sid}' not in ledger")
+            where = f"figure edge {efrom}->{eto}"
+            if efrom not in node_by_id or eto not in node_by_id:
+                errors.append(f"{where}: endpoint node missing in spec")
+            if not sid:
+                warnings.append(f"{where}: no source_id; register its basis in the ledger")
+                continue
+            if sid not in known:
+                errors.append(f"{where}: source_id '{sid}' not in ledger")
+                continue
+            if sid not in rel_by_id:
+                errors.append(f"{where}: source_id '{sid}' must reference a relation, "
+                              f"not an entity or data entry")
+                continue
+            rel = rel_by_id[sid]
+            if ed.get("kind") != rel.get("kind"):
+                errors.append(f"{where}: kind '{ed.get('kind')}' contradicts ledger relation "
+                              f"'{sid}' kind '{rel.get('kind')}'")
+            nf, nt = node_by_id.get(efrom, {}), node_by_id.get(eto, {})
+            ef_ent, et_ent = nf.get("source_id"), nt.get("source_id")
+            if ef_ent and et_ent:
+                actual = (ef_ent, et_ent)
+                expected = (rel.get("from"), rel.get("to"))
+                undirected = rel.get("kind") == "bind"
+                if actual != expected and not (undirected and actual == expected[::-1]):
+                    errors.append(f"{where}: entities {actual} do not match ledger relation "
+                                  f"'{sid}' endpoints {expected}")
+            else:
+                warnings.append(f"{where}: endpoint entities cannot be verified "
+                                f"(node source_id missing)")
         enc = spec.get("encoding", {})
         for key in ("fill_scale", "border_scale"):
             sid = enc.get(key, {}).get("source_id")
-            if sid and sid not in known:
-                errors.append(f"encoding '{key}': source_id '{sid}' not in ledger data")
+            if sid and sid not in data_ids:
+                if sid in known:
+                    errors.append(f"encoding '{key}': source_id '{sid}' must reference a data entry")
+                else:
+                    errors.append(f"encoding '{key}': source_id '{sid}' not in ledger data")
         used = {ed.get("source_id") for ed in spec.get("edges", [])}
         for rid in rel_ids - used:
             warnings.append(f"ledger relation '{rid}' not drawn; confirm it is out of scope "

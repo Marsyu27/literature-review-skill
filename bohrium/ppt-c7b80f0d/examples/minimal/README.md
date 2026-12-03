@@ -50,4 +50,5 @@ python3 $SKILL/scripts/deck_check.py \
 - 把某条要点的 `source.page` 删掉 → 校验报错（页级证据必填）。
 - 把 notes 改成照抄 bullets → 校验警告（备注与页面文字重叠度过高）。
 - 把 figures 的文件名改成不存在的 PNG → 校验报错（图表文件缺失）。
-- 在要点里加入未登记的数字（如 "85%"）→ 校验警告（数字未被 data_claims 覆盖）。
+- 在标题、要点、takeaway 或图注里加入未登记数字（如 "85%"）→ 校验报错并退出 2；一位数百分比也不例外。
+- 删除任一 data_claim 的 source.file/page/quote，或把 92% 改成 92 ppm → 校验报错并退出 2。

@@ -28,7 +28,7 @@ description: >-
 
 运行环境假定：平台预装 scientific-python（Python 3）、pdf-text-tool、pdf-render-tool、
 office-renderer、font-discovery。核心构建器**仅依赖 Python 3 标准库**；
-LibreOffice 用于真实渲染；python-pptx 为可选增强（模板占位符级适配）。
+LibreOffice 用于真实渲染；模板仅支持单母版/单主题/标准16:9/安全非内容版式，超范围失败关闭。
 
 ## 2. 铁律（不可违反）
 
@@ -58,6 +58,7 @@ LibreOffice 用于真实渲染；python-pptx 为可选增强（模板占位符�
 ### 阶段 0：读输入、定目标与听众
 读 case.json：报告目标、受众、时长、页数上限、模板要求。抽取论文全文与图表
 （pdfimages/pdf-render-tool，按 `fig2_p4.png` 命名）。**先交最小完整 deck，再迭代**。
+立即用 `workflow_checkpoint.py --stage minimal` 建立 partial 脚手架；talk ledger、deck、报告生成后逐个 `--file` 追加。
 
 ### 阶段 1：内容组织台账
 按 references/talk-design.md 与 audience-profiles.md 写 `/app/work/talk_ledger.json`
@@ -75,12 +76,34 @@ python3 /skills/weekly-skill/scripts/talk_ledger.py validate \
   --report /app/work/talk_ledger_report.json
 ```
 
-自动核对：目标/听众登记、**叙事主骨架顺序**、**背景比例与听众匹配**、**证据强度校准**、
+`validate` 通过后**不要**再跑下面的修复步骤（省预算）。仅当它报出对应问题时才按需执行，
+随后改用修复稿复验：
+
+```bash
+# 仅当报错为数字缺 file/page/quote 时
+python3 /skills/weekly-skill/scripts/talk_ledger.py repair \
+  --ledger /app/work/talk_ledger.json --assets /app/work/assets \
+  --repaired-ledger /app/work/talk_ledger.repaired.json \
+  --report /app/work/numeric_repair_report.json
+# 仅当 bullets 超 6 条或单条过长时；给定页数上限必须传 --max-slides，
+# 工具保证绝不因插入 backup 页而突破上限（放不下则保留原文并如实 unresolved）
+python3 /skills/weekly-skill/scripts/layout_repair.py \
+  --ledger /app/work/talk_ledger.repaired.json \
+  --out /app/work/talk_ledger.layout.json \
+  --report /app/work/layout_repair_report.json \
+  --max-slides <案例页数上限>
+```
+
+自动核对：全部可见文本数字必须被同页 data_claims 覆盖，且每个 data_claim 的
+`source.file/page/quote` 非空、数值+单位与引文一致；未登记或单位改变均 exit 2。
+目标/听众登记、**叙事主骨架顺序**、**背景比例与听众匹配**、**证据强度校准**、
 页码证据、**问答四类覆盖与备用页存在性**、备注重叠、数字口径一致。
 
-### 阶段 2：版式与模板
-无模板：选 `styles/` 预设；有模板/起始 deck：构建时加 `--template`（保留母版/主题；
-python-pptx 可用时走占位符级适配，否则主题级重打包并记录降级）。
+### 阶段 2：版式与模板边界
+无模板：选 `styles/` 预设；安全模板子集可加 `--template`：单母版/单主题/标准16:9、
+含 blank/无内容占位符版式且关系完整、无宏/外部依赖。保留真实母版/版式/主题，
+不做占位符级填充；超范围 unsupported_*/exit 2，结果 partial/failed。
+python-pptx 可用时走占位符级适配，否则主题级重打包并记录降级。
 
 ### 阶段 3：生成可编辑 PPTX
 ```bash
@@ -88,7 +111,7 @@ python3 /skills/weekly-skill/scripts/pptx_build.py \
   --ledger /app/work/talk_ledger.json \
   --style /skills/weekly-skill/styles/academic_light.json \
   --assets /app/work/assets --out /app/output/deck.pptx \
-  [--template /input/<模板>.pptx] --report /app/output/build_report.json
+  [--template /input/<模板>.pptx] --report /app/output/build_report.json  # 仅安全子集
 ```
 角色色带、左文右图、页脚证据行、讲稿备注页；backup 页灰色标识。
 **编辑任务**：修改台账后重跑即复跑同一版式；changes.json 记录修改。
@@ -100,7 +123,8 @@ python3 /skills/weekly-skill/scripts/deck_check.py \
   --out-prefix /app/output/deck --report /app/output/deck_report.json
 ```
 结构校验 + LibreOffice 真实转 PDF + 逐页 PNG 预览 + 字体检查；
-LibreOffice 不可用如实记录 render_failed，不伪造预览。
+LibreOffice 不可用如实记录 render_failed，不伪造预览。渲染在全新临时目录完成并原子发布；
+PPTX/PDF/PNG 页数一致且连续，默认全量渲染，旧文件不得计为本次产物。
 
 ### 阶段 5：人工核版
 逐页看预览：溢出、崩版、字体替换、图注错配、备注缺失。
@@ -112,6 +136,12 @@ LibreOffice 不可用如实记录 render_failed，不伪造预览。
 
 ### 阶段 7：交付 result.json
 含 `case_id` 与 output_contract **全部原始字段**；模板见 references/result-contract.md。
+交付前必须运行 `python3 /skills/weekly-skill/scripts/result_check.py --case /input/case.json --result /app/output/result.json --work-dir /app/work --report /app/output/result_check.json`，
+非零退出码阻止交付；报告族为 talk ledger/build/deck，配置见 references/result-check-config.json。
+构建与 deck 检查支持 `--strict-layout`；越界、缺字形、文本裁切、图例不一致和重叠进入 delivery_errors，
+严格模式 exit 2，result_check 始终禁止其标 completed；普通美学建议仍为 warning。
+构建指纹覆盖 ledger、样式/布局、字体、源数据/图片、模板原始字节、构建器及渲染器版本；
+PPTX ZIP 固定 1980-01-01 时间戳、条目字典序，同输入跨进程字节一致，deck_check 核验字节与指纹。
 
 ## 5. 输入输出速查
 
@@ -129,7 +159,7 @@ LibreOffice 不可用如实记录 render_failed，不伪造预览。
 | 论文缺图/图分辨率不足 | 整页渲染裁剪 + 注明来源页与分辨率限制；不放大到失真 |
 | 公式或符号丢失（提取失败） | 按原文图片嵌入并注明"公式为原文图片，未转写" |
 | 证据不足以支撑强结论 | strength 降为 moderate/preliminary 并在页上/备注写明局限——不得硬撑 |
-| 模板槽位不足/与内容冲突 | 保留模板主题，内容文本框排布并记录降级原因 |
+| 模板超出安全子集 | 具体 unsupported_*，partial/failed |
 | 页数超限 | 细节移 backup 页（不占主叙事）；取舍写 changes.json |
 | 问答无法预判（材料太薄） | qa[] 至少覆盖四类各一条，答案要点只引用材料中真实存在的内容 |
 | 无 LibreOffice / 导出失败 | 交付 PPTX + render_failed 报告；不伪造预览 |
@@ -146,4 +176,4 @@ LibreOffice 不可用如实记录 render_failed，不伪造预览。
   LibreOffice（office-renderer）用于真实渲染；python-pptx 为可选增强。
 - 复用：audience-profiles 听众画像、talk-design 组织规则、页骨架、检查脚本可直接复用。
 - 已知边界：问答质量与叙事文采由 Agent 负责，校验器保证结构与口径一致；
-  stdlib 构建器对任意模板做主题级适配，占位符级需 python-pptx。
+  仅支持经核验的安全模板子集；不做占位符级填充，复杂模板失败关闭。

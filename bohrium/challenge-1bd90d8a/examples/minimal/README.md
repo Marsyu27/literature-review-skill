@@ -19,6 +19,17 @@ EX=$SKILL/examples/minimal
 # 阶段 1：剖析两张源表
 python3 $SKILL/scripts/data_profile.py --data $EX/table1.example.csv --report $W/profile1.json
 python3 $SKILL/scripts/data_profile.py --data $EX/table2.example.csv --report $W/profile2.json
+
+# 阶段 1b（可选）：传入绘图上下文，检测重复键/缺失类别/被忽略数值列/误差列一致性，
+# 并给出 recommended_spec_fields 与 figure_note 建议（仅陈述表中事实，不编造统计量）
+python3 $SKILL/scripts/data_profile.py --data $EX/table1.example.csv --report $W/profile1.json \
+  --chart grouped_bar --x dose --y response --series cell_line --error sem \
+  --expected-categories 0,10,100
+# → 该合成表每个 (dose, cell_line) 有 n=3 重复行且 sem 列一致，
+#   故建议 {"aggregate": "mean"}；figure_note 建议：
+#   "Bars show mean of n=3 replicates; error bars show precomputed SEM from column 'sem'."
+#   重复 XY 数据不会建议静默取均值，而是建议 scatter 展示独立重复点。
+
 # 人工核对后编写 data_map（示例已给出 data_map.example.json）
 
 # 阶段 3：生成双面板图 + 行级映射

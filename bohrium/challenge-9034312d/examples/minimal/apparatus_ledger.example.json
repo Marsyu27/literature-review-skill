@@ -1,6 +1,9 @@
 {
   "case_id": "mock-synthetic-example",
   "_notice": "SYNTHETIC EXAMPLE for interface demonstration only; not a formal case.",
+  "aliases": {
+    "W901": ["Waste"]
+  },
   "parts": [
     {"id": "T101", "name": "Feed Tank", "type": "tank", "index": 101, "params": {"volume": "5 L"},
      "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "a feed tank T-101 (5 L)"}},
@@ -11,7 +14,7 @@
      "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "a jacketed reactor R-101 (2 L, heated to 80 °C by heater H-101)"}},
     {"id": "S101", "name": "Separator", "type": "separator", "index": 101,
      "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "a separator S-101"}},
-    {"id": "T102", "name": "Product Tank", "type": "tank", "index": 102,
+    {"id": "T102", "name": "Product Tank", "aliases": ["Product"], "type": "tank", "index": 102,
      "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "delivers product to tank T-102"}},
     {"id": "W901", "name": "Waste Bottle", "type": "sink", "index": 901,
      "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "waste to the waste bottle W-901"}},
@@ -68,6 +71,20 @@
      "source": {"file": "materials.mock.md", "section": "Procedure", "quote": "(3) Heat R-101 to 80 °C and hold for the reaction"}},
     {"id": "S4", "seq": 4, "kind": "loop-back", "action": "Separate in S-101 and recycle residue to R-101", "back_to": 2, "parts": ["S101", "R101"],
      "source": {"file": "materials.mock.md", "section": "Procedure", "quote": "(4) Separate the effluent in S-101 and recycle the residue to R-101"}}
+  ],
+  "data": [
+    {"id": "D1", "subject": "T101", "value": 5, "unit": "L",
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "a feed tank T-101 (5 L)"}},
+    {"id": "D2", "subject": "R101", "value": 2, "unit": "L",
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "a jacketed reactor R-101 (2 L)"}},
+    {"id": "D3", "subject": "R101", "value": 80, "unit": "°C",
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "heated to 80 °C by heater H-101"}},
+    {"id": "D4", "value": 101, "unit": "equipment index", "condition": "T-101, P-101, R-101, S-101, H-101 and C-101 equipment tags",
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "equipment tags ending in -101"}},
+    {"id": "D5", "subject": "T102", "value": 102, "unit": "equipment index",
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "tank T-102"}},
+    {"id": "D6", "subject": "W901", "value": 901, "unit": "equipment index",
+     "source": {"file": "materials.mock.md", "section": "Apparatus", "quote": "waste bottle W-901"}}
   ],
   "constraints": [
     {"id": "C1", "kind": "export", "detail": "PDF + PNG 300 dpi; editable SVG source",

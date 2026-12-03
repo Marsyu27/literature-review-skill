@@ -1,0 +1,12 @@
+{
+  "_notice": "SYNTHETIC EXAMPLE case for local dry-runs of the workflow and result_check.py; not a formal contest case.",
+  "case_id": "MOCK-SCHEMATIC-001",
+  "task": "Generate an editable schematic and a data chart from the synthetic materials; export PDF/PNG and deliver result.json.",
+  "materials": [
+    {"file": "materials.mock.md", "role": "synthetic narrative"},
+    {"file": "data.example.csv", "role": "synthetic data table"}
+  ],
+  "output_contract": {
+    "required": ["case_id", "status", "files", "sources", "uncertainty", "checks"]
+  }
+}

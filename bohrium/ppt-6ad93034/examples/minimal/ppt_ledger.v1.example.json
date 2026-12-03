@@ -75,7 +75,8 @@
      "data_claims": [
        {"text": "92 %", "source": {"file": "paper.mock.md", "page": 1, "quote": "removed 92 %"}},
        {"text": "60 min", "source": {"file": "paper.mock.md", "page": 1, "quote": "within 60 min"}},
-       {"text": "88 %", "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal"}}],
+       {"text": "88 %", "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal"}},
+       {"text": "3 cycles", "source": {"file": "paper.mock.md", "page": 5, "quote": "3 reuse cycles"}}],
      "takeaway": "从\"转移\"到\"降解\"，且能量来自太阳光",
      "notes": "收尾：回到开头的问题——我们要的是降解不是转移。强调：路线层面的结论。备答：若被问放大与长周期稳定性→本文未涉及，是下一步工作，如实说明。"}
   ],

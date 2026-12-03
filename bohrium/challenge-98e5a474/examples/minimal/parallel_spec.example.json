@@ -1,0 +1,142 @@
+{
+  "_notice": "SYNTHETIC TEST of the parallel relation (no-line and double routes); not a formal case.",
+  "canvas": {
+    "width": 640,
+    "height": 460,
+    "background": "#ffffff"
+  },
+  "panels": [
+    {
+      "label": "A",
+      "x": 12,
+      "y": 26,
+      "font_size": 16
+    }
+  ],
+  "lanes": [
+    {
+      "id": "cytosol",
+      "label": "Cytosol",
+      "x": 30,
+      "y": 50,
+      "w": 580,
+      "h": 220,
+      "fill": "#eef4fb",
+      "stroke": "#7a9cc6",
+      "dash": false
+    }
+  ],
+  "nodes": [
+    {
+      "id": "hub",
+      "shape": "round",
+      "label": "ExampleHub",
+      "x": 50,
+      "y": 150,
+      "w": 130,
+      "h": 54,
+      "fill": "#dceefb",
+      "stroke": "#2f6f9f",
+      "font_size": 13,
+      "source_id": "E1"
+    },
+    {
+      "id": "brA",
+      "shape": "round",
+      "label": "BranchA",
+      "x": 300,
+      "y": 70,
+      "w": 120,
+      "h": 50,
+      "fill": "#e3f0e1",
+      "stroke": "#3d8a46",
+      "font_size": 13,
+      "source_id": "E2"
+    },
+    {
+      "id": "brB",
+      "shape": "round",
+      "label": "BranchB",
+      "x": 300,
+      "y": 150,
+      "w": 120,
+      "h": 50,
+      "fill": "#e3f0e1",
+      "stroke": "#3d8a46",
+      "font_size": 13,
+      "source_id": "E3"
+    },
+    {
+      "id": "brC",
+      "shape": "round",
+      "label": "BranchC",
+      "x": 460,
+      "y": 150,
+      "w": 120,
+      "h": 50,
+      "fill": "#e3f0e1",
+      "stroke": "#3d8a46",
+      "font_size": 13,
+      "source_id": "E4"
+    }
+  ],
+  "edges": [
+    {
+      "from": "hub",
+      "to": "brA",
+      "kind": "activate",
+      "source_id": "R1"
+    },
+    {
+      "from": "brA",
+      "to": "brB",
+      "kind": "parallel",
+      "source_id": "R2"
+    },
+    {
+      "from": "brB",
+      "to": "brC",
+      "kind": "parallel",
+      "route": "double",
+      "source_id": "R3"
+    },
+    {
+      "from": "hub",
+      "to": "brB",
+      "kind": "flow",
+      "source_id": "R4"
+    }
+  ],
+  "legend": {
+    "x": 40,
+    "y": 292,
+    "title": "Legend",
+    "font_size": 11,
+    "items": [
+      {
+        "kind": "activate",
+        "label": "activation"
+      },
+      {
+        "kind": "flow",
+        "label": "main flow"
+      },
+      {
+        "kind": "parallel",
+        "label": "parallel (same layer / double line)"
+      },
+      {
+        "kind": "node",
+        "fill": "#dceefb",
+        "stroke": "#2f6f9f",
+        "label": "hub"
+      },
+      {
+        "kind": "node",
+        "fill": "#e3f0e1",
+        "stroke": "#3d8a46",
+        "label": "branch"
+      }
+    ]
+  }
+}

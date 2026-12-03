@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """pptx_build.py -- build a real, editable PPTX deck from a slide ledger.
 
-Part of the paper-to-deck-studio skill. Pure Python 3 stdlib (zipfile + XML);
-no python-pptx required. If python-pptx IS importable and a --template is given,
-it is used for placeholder-faithful adaptation; otherwise the bundled stdlib
-writer is used (scratch decks always; template decks via theme-preserving repack).
+Part of the paper-to-deck-studio skill. Pure Python 3 stdlib (zipfile + XML).
+--template supports a fail-closed safe subset: one master/theme, standard 16:9,
+complete internal relationships, and a blank/non-content layout. Generated text
+uses explicit shapes; semantic content placeholders are never mapped or filled.
 
 Ledger (= spec) schema: references/spec-schema.md. Key points:
   * one claim per slide; bullets carry page-level sources
@@ -18,6 +18,7 @@ Usage:
       --assets assets/ --out deck.pptx [--template template.pptx] [--report build_report.json]
 """
 import argparse
+import copy
 import json
 import os
 import shutil
@@ -25,6 +26,18 @@ import struct
 import sys
 import zipfile
 import xml.sax.saxutils as su
+
+from delivery_policy import cjk_font_issue, pptx_layout_issues, split_issues
+from reproducibility import (FINGERPRINT_SCHEMA, ZIP_TIMESTAMP, ZIP_COMPRESSLEVEL,
+                             canonical_bytes, combined_fingerprint, file_record,
+                             fingerprint_file_record,
+                             renderer_inventory, sha256_bytes, sha256_file,
+                             tool_identity, write_deterministic_zip)
+from template_safe import (SUPPORTED_SCOPE, TemplateUnsupported, adapt_style_to_theme,
+                           adapt_template_package, analyze_template, extract_theme,
+                           template_fingerprint_details)
+
+PPTX_BUILDER_VERSION = "2.1.0"
 
 NS = ('xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
       'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
@@ -434,17 +447,30 @@ def build_content_slide(s, style, warnings):
     shapes.append(sp_xml(4, "Bullets", 460000, 860000, text_w, SLIDE_H - 1900000, paras))
     sid = 10
     fig_y = 860000
+    # Keep every figure and caption above the footer.  The historical fixed
+    # 3.9M-EMU pitch put the second figure below the slide; multiple figures
+    # now share the actual available column height instead.
+    fig_count = len(figures)
+    fig_gap = 180000 if fig_count > 1 else 0
+    fig_bottom = SLIDE_H - 900000
+    fig_slot_h = (fig_bottom - fig_y - fig_gap * (fig_count - 1)) / max(fig_count, 1)
     for f in figures:
+        if fig_count == 1:
+            image_h, cap_y, next_y = 3600000, fig_y + 3580000, fig_y + 3900000
+        else:
+            image_h = max(fig_slot_h - 320000, 1)
+            cap_y = fig_y + fig_slot_h - 320000
+            next_y = fig_y + fig_slot_h + fig_gap
         shapes.append(pic_xml(sid, os.path.basename(f["file"]), f["_rid"],
-                              *fit_box(f.get("_w"), f.get("_h"), 6700000, fig_y, 5000000, 3600000)))
+                              *fit_box(f.get("_w"), f.get("_h"), 6700000, fig_y, 5000000, image_h)))
         sid += 1
-        fig_y += 3900000
         cap = f.get("caption", "")
         if cap:
-            shapes.append(sp_xml(sid, "FigCaption", 6700000, fig_y - 320000, 5000000, 320000,
+            shapes.append(sp_xml(sid, "FigCaption", 6700000, cap_y, 5000000, 320000,
                                  para_xml(run_xml(cap, 10.5, italic=True, color="555555",
                                                   latin=latin, ea=style.get("ea_font")))))
             sid += 1
+        fig_y = next_y
     footer = evidence_footer_text(s)
     if footer:
         shapes.append(sp_xml(90, "EvidenceFooter", 460000, SLIDE_H - 620000,
@@ -457,9 +483,204 @@ def build_content_slide(s, style, warnings):
     return shapes
 
 
+# ---------------- reproducibility inputs ----------------
+
+LAYOUT_SPEC = {
+    "slide_width_emu": SLIDE_W, "slide_height_emu": SLIDE_H,
+    "emu_per_pt": EMU_PER_PT,
+    "title": {"band_height_emu": 260000, "title_x_emu": 915000,
+              "title_y_emu": 2200000, "title_height_emu": 1500000},
+    "content": {"header_height_emu": 640000, "text_x_emu": 460000,
+                "text_y_emu": 860000, "text_width_with_figure_emu": 6100000,
+                "figure_x_emu": 6700000, "figure_width_emu": 5000000,
+                "figure_gap_emu": 180000, "footer_reserved_emu": 900000},
+    "zip": {"timestamp": list(ZIP_TIMESTAMP), "entries": "lexicographically sorted",
+            "compression": "deflate", "compresslevel": ZIP_COMPRESSLEVEL},
+}
+
+
+def _walk_key_values(value, prefix=""):
+    if isinstance(value, dict):
+        for key in sorted(value):
+            child = value[key]
+            path = f"{prefix}.{key}" if prefix else str(key)
+            yield path, key, child
+            yield from _walk_key_values(child, path)
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            yield from _walk_key_values(child, f"{prefix}[{index}]")
+
+
+def declared_fonts(ledger, style, effective_style):
+    found = []
+    for label, value in (("ledger", ledger), ("style", style),
+                         ("effective_style", effective_style)):
+        for path, key, child in _walk_key_values(value):
+            normalized = str(key).lower()
+            if normalized in {"font", "fonts", "font_family", "font_name",
+                              "latin_font", "ea_font", "cs_font", "typeface"}:
+                children = child if isinstance(child, list) else [child]
+                for item in children:
+                    if isinstance(item, str) and item:
+                        found.append({"source": f"{label}.{path}", "name": item})
+    for name in ("Arial", "Microsoft YaHei"):
+        found.append({"source": "builder.default", "name": name})
+    # Same font at several explicit paths is retained; exact duplicates are not.
+    unique = {canonical_bytes(item): item for item in found}
+    return [unique[key] for key in sorted(unique)]
+
+
+def _resolve_declared(path, candidates):
+    if os.path.isabs(path):
+        return os.path.normpath(path)
+    for base in candidates:
+        if base:
+            resolved = os.path.normpath(os.path.join(base, path))
+            if os.path.isfile(resolved):
+                return resolved
+    base = next((base for base in candidates if base), ".")
+    return os.path.normpath(os.path.join(base, path))
+
+
+def source_data_records(ledger, ledger_path, assets_dir):
+    declared = set()
+    for _path, key, child in _walk_key_values(ledger):
+        if key == "source" and isinstance(child, dict) and isinstance(child.get("file"), str):
+            declared.add(child["file"])
+        elif str(key).lower() in {"data_file", "data_path", "source_file"} and isinstance(child, str):
+            declared.add(child)
+    ledger_dir = os.path.dirname(os.path.abspath(ledger_path))
+    records = [file_record(_resolve_declared(path, (ledger_dir, assets_dir, ".")),
+                           "source_data", path) for path in sorted(declared)]
+    return sorted(records, key=lambda item: (item["logical_path"], item["path"]))
+
+
+def asset_records(ledger, ledger_path, assets_dir, scan_directory, excluded=()):
+    declared = set()
+    for slide in ledger.get("slides", []):
+        for figure in slide.get("figures", []):
+            if isinstance(figure.get("file"), str):
+                declared.add(figure["file"])
+    ledger_dir = os.path.dirname(os.path.abspath(ledger_path))
+    excluded_real = {os.path.realpath(path) for path in excluded if path}
+    records = []
+    seen = set()
+    for logical in sorted(declared):
+        path = _resolve_declared(logical, (assets_dir, ledger_dir, "."))
+        record = file_record(path, "asset", logical)
+        key = (record["logical_path"], record["path"])
+        seen.add(key)
+        records.append(record)
+    # An explicitly supplied asset directory is an input in its entirety, not just
+    # the currently referenced subset.  Output/fingerprint/report files are excluded.
+    if scan_directory and assets_dir and os.path.isdir(assets_dir):
+        root = os.path.abspath(assets_dir)
+        for directory, dirnames, filenames in os.walk(root):
+            dirnames.sort()
+            for filename in sorted(filenames):
+                path = os.path.join(directory, filename)
+                if os.path.realpath(path) in excluded_real:
+                    continue
+                logical = os.path.relpath(path, root).replace(os.sep, "/")
+                record = file_record(path, "asset", logical)
+                key = (record["logical_path"], record["path"])
+                if key not in seen:
+                    seen.add(key)
+                    records.append(record)
+    return sorted(records, key=lambda item: (item["logical_path"], item["path"]))
+
+
+def write_build_fingerprint(out_path, ledger_path, style_path, ledger, style,
+                            effective_style, assets_dir, scan_assets, template_path,
+                            mode, strict_layout, fingerprint_path, report_path=None,
+                            template_info=None):
+    renderers = renderer_inventory()
+    source_data = source_data_records(ledger, ledger_path, assets_dir)
+    assets = asset_records(ledger, ledger_path, assets_dir, scan_assets,
+                           excluded=(out_path, fingerprint_path, report_path))
+    template = file_record(template_path, "template", os.path.basename(template_path)) \
+        if template_path else None
+    fonts = declared_fonts(ledger, style, effective_style)
+    template_details = template_fingerprint_details(template_info)
+    parameters = {"mode": mode, "strict_layout": bool(strict_layout),
+                  "asset_directory_scanned": bool(scan_assets),
+                  "template_used": bool(template_path),
+                  "supported_scope": SUPPORTED_SCOPE,
+                  "template_selection": template_details}
+    ledger_sha = sha256_bytes(canonical_bytes(ledger))
+    style_sha = sha256_bytes(canonical_bytes(style))
+    effective_style_sha = sha256_bytes(canonical_bytes(effective_style))
+    layout_sha = sha256_bytes(canonical_bytes(LAYOUT_SPEC))
+    fonts_sha = sha256_bytes(canonical_bytes(fonts))
+    source_sha = sha256_bytes(canonical_bytes(
+        [fingerprint_file_record(item) for item in source_data]))
+    assets_sha = sha256_bytes(canonical_bytes(
+        [fingerprint_file_record(item) for item in assets]))
+    renderer_payload = {name: tool_identity(record) for name, record in renderers.items()}
+    builder = {"name": "pptx_build.py", "version": PPTX_BUILDER_VERSION,
+               "sha256": sha256_file(os.path.abspath(__file__)),
+               "helper_sha256": sha256_file(os.path.join(
+                   os.path.dirname(os.path.abspath(__file__)), "reproducibility.py")),
+               "template_helper_sha256": sha256_file(os.path.join(
+                   os.path.dirname(os.path.abspath(__file__)), "template_safe.py"))}
+    components = {
+        "ledger_sha256": ledger_sha, "style_sha256": style_sha,
+        "effective_style_sha256": effective_style_sha, "layout_sha256": layout_sha,
+        "fonts_sha256": fonts_sha, "parameters": parameters,
+        "source_data_sha256": source_sha, "assets_sha256": assets_sha,
+        "source_data": [fingerprint_file_record(item) for item in source_data],
+        "assets": [fingerprint_file_record(item) for item in assets],
+        "template": fingerprint_file_record(template) if template else None,
+        "template_sha256": template["sha256"] if template else None,
+        "template_available": template["available"] if template else False,
+        "template_selection": template_details,
+        "builder": builder, "renderers": renderer_payload,
+    }
+    fingerprint = combined_fingerprint(components)
+    primary_renderer = renderers["libreoffice"]
+    document = {
+        "schema": FINGERPRINT_SCHEMA, "fingerprint": fingerprint,
+        "builder": builder, "builder_version": PPTX_BUILDER_VERSION,
+        "ledger": {"path": os.path.abspath(ledger_path),
+                   "raw_sha256": sha256_file(ledger_path), "canonical_sha256": ledger_sha,
+                   "canonical": ledger},
+        "spec_sha256": ledger_sha, "style_sha256": style_sha,
+        "layout_sha256": layout_sha, "fonts_sha256": fonts_sha,
+        "style": {"path": os.path.abspath(style_path),
+                  "raw_sha256": sha256_file(style_path), "canonical_sha256": style_sha,
+                  "canonical": style},
+        "effective_style": {"canonical_sha256": effective_style_sha,
+                            "canonical": effective_style},
+        "layout": {"canonical_sha256": layout_sha, "canonical": LAYOUT_SPEC},
+        "fonts": {"canonical_sha256": fonts_sha, "declared": fonts},
+        "parameters": parameters, "source_data": source_data, "assets": assets,
+        "data_sha256": source_sha, "assets_sha256": assets_sha,
+        "template": template, "template_sha256": template["sha256"] if template else None,
+        "template_selection": template_details,
+        "selected_layout": template_details["selected_layout"] if template_details else None,
+        "selected_master": template_details["selected_master"] if template_details else None,
+        "selected_theme": template_details["selected_theme"] if template_details else None,
+        "theme_adaptation": template_details["theme_adaptation"] if template_details else None,
+        "supported_scope": SUPPORTED_SCOPE,
+        "verification": template_details["verification"] if template_details else None,
+        "renderer": tool_identity(primary_renderer),
+        "renderer_name": primary_renderer["name"],
+        "renderer_version": primary_renderer.get("version"),
+        "renderer_available": primary_renderer["available"],
+        "renderers": renderer_payload,
+        "components": components, "pptx_sha256": sha256_file(out_path),
+        "pptx_size_bytes": os.path.getsize(out_path),
+    }
+    with open(fingerprint_path, "w", encoding="utf-8") as fh:
+        json.dump(document, fh, ensure_ascii=False, indent=2, sort_keys=True,
+                  allow_nan=False)
+        fh.write("\n")
+    return document
+
+
 # ---------------- package assembly ----------------
 
-def build_deck(ledger, style, assets_dir, out_path, warnings):
+def build_deck(ledger, style, assets_dir, out_path, warnings, template_info=None):
     slides = sorted(ledger.get("slides", []), key=lambda s: s.get("seq", 0))
     meta = ledger.get("meta", {})
     media = []           # (arcname, absolute path)
@@ -492,212 +713,147 @@ def build_deck(ledger, style, assets_dir, out_path, warnings):
                             image_rids, idx))
     n = len(slide_parts)
     media_exts = [os.path.splitext(a)[1].lstrip(".") for a, _ in media]
-    with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", content_types(n, media_exts))
-        z.writestr("_rels/.rels", ROOT_RELS)
-        z.writestr("docProps/core.xml", CORE_XML.replace("__TITLE__", esc(meta.get("title", "deck"))))
-        z.writestr("docProps/app.xml", APP_XML)
-        z.writestr("ppt/presentation.xml", presentation_xml(n))
-        z.writestr("ppt/_rels/presentation.xml.rels", presentation_rels(n))
-        z.writestr("ppt/slideMasters/slideMaster1.xml", MASTER_XML)
-        z.writestr("ppt/slideMasters/_rels/slideMaster1.xml.rels", MASTER_RELS)
-        z.writestr("ppt/slideLayouts/slideLayout1.xml", LAYOUT_XML)
-        z.writestr("ppt/slideLayouts/_rels/slideLayout1.xml.rels", LAYOUT_RELS)
-        z.writestr("ppt/notesMasters/notesMaster1.xml", NOTES_MASTER_XML)
-        z.writestr("ppt/notesMasters/_rels/notesMaster1.xml.rels", NOTES_MASTER_RELS)
-        z.writestr("ppt/theme/theme1.xml", THEME_XML)
-        for sx, nx, image_rids, idx in slide_parts:
-            z.writestr(f"ppt/slides/slide{idx}.xml", sx)
-            z.writestr(f"ppt/slides/_rels/slide{idx}.xml.rels", slide_rels(image_rids, idx))
-            z.writestr(f"ppt/notesSlides/notesSlide{idx}.xml", nx)
-            z.writestr(f"ppt/notesSlides/_rels/notesSlide{idx}.xml.rels", notes_rels(idx))
-        for arc, path in media:
-            z.write(path, arc)
+    parts = {
+        "[Content_Types].xml": content_types(n, media_exts),
+        "_rels/.rels": ROOT_RELS,
+        "docProps/core.xml": CORE_XML.replace("__TITLE__", esc(meta.get("title", "deck"))),
+        "docProps/app.xml": APP_XML,
+        "ppt/presentation.xml": presentation_xml(n),
+        "ppt/_rels/presentation.xml.rels": presentation_rels(n),
+        "ppt/slideMasters/slideMaster1.xml": MASTER_XML,
+        "ppt/slideMasters/_rels/slideMaster1.xml.rels": MASTER_RELS,
+        "ppt/slideLayouts/slideLayout1.xml": LAYOUT_XML,
+        "ppt/slideLayouts/_rels/slideLayout1.xml.rels": LAYOUT_RELS,
+        "ppt/notesMasters/notesMaster1.xml": NOTES_MASTER_XML,
+        "ppt/notesMasters/_rels/notesMaster1.xml.rels": NOTES_MASTER_RELS,
+        "ppt/theme/theme1.xml": THEME_XML,
+    }
+    for sx, nx, image_rids, idx in slide_parts:
+        parts[f"ppt/slides/slide{idx}.xml"] = sx
+        parts[f"ppt/slides/_rels/slide{idx}.xml.rels"] = slide_rels(image_rids, idx)
+        parts[f"ppt/notesSlides/notesSlide{idx}.xml"] = nx
+        parts[f"ppt/notesSlides/_rels/notesSlide{idx}.xml.rels"] = notes_rels(idx)
+    for arc, path in media:
+        with open(path, "rb") as fh:
+            parts[arc] = fh.read()
+    if template_info is not None:
+        parts = adapt_template_package(template_info, parts)
+    # One complete map and one deterministic write: no append or repair pass.
+    write_deterministic_zip(out_path, parts)
     return n
 
 
-# ---------------- template theme extraction ----------------
-
-def extract_theme(pptx_path):
-    """Read the template's first theme part: color scheme + major/minor fonts.
-    Returns {"colors": {dk1..accent6: hex}, "latin": str, "ea": str}. Stdlib only."""
-    import re as _re
-    import xml.etree.ElementTree as _ET
-    ns = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
-    with zipfile.ZipFile(pptx_path) as z:
-        themes = sorted(n for n in z.namelist()
-                        if _re.fullmatch(r"ppt/theme/theme\d+\.xml", n))
-        if not themes:
-            return {}
+def reject_template(args, error):
+    """Fail closed with a specific unsupported_* code and partial evidence."""
+    fingerprint_path = args.fingerprint_out or args.out + ".fingerprint.json"
+    for path in (args.out, fingerprint_path,
+                 args.out + ".scratch.tmp", args.out + ".fixtmp"):
         try:
-            root = _ET.fromstring(z.read(themes[0]))
-        except _ET.ParseError:
-            return {}
-    out = {"colors": {}}
-    scheme = root.find(".//a:clrScheme", ns)
-    if scheme is not None:
-        for child in scheme:
-            name = child.tag.split("}")[-1]
-            srgb = child.find(".//a:srgbClr", ns)
-            sysc = child.find(".//a:sysClr", ns)
-            if srgb is not None:
-                out["colors"][name] = srgb.get("val")
-            elif sysc is not None and sysc.get("lastClr"):
-                out["colors"][name] = sysc.get("lastClr")
-    for tag, key in (("majorFont", "major"), ("minorFont", "minor")):
-        fnt = root.find(f".//a:{tag}", ns)
-        if fnt is not None:
-            latin = fnt.find("a:latin", ns)
-            ea = fnt.find("a:ea", ns)
-            if latin is not None and latin.get("typeface"):
-                out.setdefault("latin", latin.get("typeface")) if key == "minor" else None
-            if key == "minor" and latin is not None and latin.get("typeface"):
-                out["latin"] = latin.get("typeface")
-            if key == "minor" and ea is not None and ea.get("typeface"):
-                out["ea"] = ea.get("typeface")
-    return out
-
-
-def adapt_style_to_theme(style, theme, warnings):
-    """Map the template theme onto the deck style: role bands from the theme's
-    accent colors, fonts from the theme's minor font. Keeps the deck visually
-    inside the template instead of overriding it."""
-    colors = theme.get("colors", {})
-    if not colors:
-        warnings.append("template theme has no readable color scheme; keeping the style preset")
-        return style
-    adapted = dict(style)
-    rc = dict(style.get("role_colors", ROLE_COLORS))
-    mapping = {"title": "accent1", "background": "accent2", "methods": "accent3",
-               "results": "accent4", "discussion": "accent5", "conclusion": "dk2",
-               "limitations": "accent6", "backup": "accent6"}
-    applied = {}
-    for role, slot in mapping.items():
-        if colors.get(slot):
-            rc[role] = colors[slot]
-            applied[role] = colors[slot]
-    adapted["role_colors"] = rc
-    if theme.get("ea"):
-        adapted["ea_font"] = theme["ea"]
-    if theme.get("latin"):
-        adapted["latin_font"] = theme["latin"]
-    adapted["_theme_applied"] = applied
-    adapted["_theme_source"] = "template"
-    return adapted
-
-
-def template_repack(template_path, ledger, style, assets_dir, out_path, warnings):
-    """Stdlib template mode: keep the template's masters/layouts/theme/media,
-    rebuild the slide list from the ledger (theme-preserving)."""
-    try:
-        import pptx  # noqa: F401  -- placeholder-faithful path when available
-        warnings.append("python-pptx detected but this builder uses the stdlib repack; "
-                        "placeholder-level mapping is approximate (recorded)")
-    except ImportError:
-        pass
-    tmp_build = out_path + ".scratch.tmp"
-    n = build_deck(ledger, style, assets_dir, tmp_build, warnings)
-    with zipfile.ZipFile(template_path) as zt, \
-         zipfile.ZipFile(tmp_build) as zs, \
-         zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zo:
-        skip_prefixes = ("ppt/slides/", "ppt/notesSlides/", "ppt/media/")
-        skip_exact = {"[Content_Types].xml", "ppt/presentation.xml",
-                      "ppt/_rels/presentation.xml.rels", "docProps/core.xml",
-                      "docProps/app.xml"}
-        for item in zt.namelist():
-            if item in skip_exact or item.startswith(skip_prefixes):
-                continue
-            zo.writestr(item, zt.read(item))
-        for item in zs.namelist():
-            if item.startswith(("ppt/slides/", "ppt/notesSlides/", "ppt/media/")) or \
-               item in skip_exact:
-                zo.writestr(item, zs.read(item))
-        # template masters/layouts may use different layout rel targets; our slides
-        # reference ../slideLayouts/slideLayout1.xml which the template may not have.
-        # Point slide rels at the first layout found in the template package.
-    os.remove(tmp_build)
-    # fix slide->layout rel targets to an existing layout part
-    _fix_layout_targets(out_path)
-    return n
-
-
-def _fix_layout_targets(pptx_path):
-    """Point each slide's layout rel at an existing layout part of the template.
-    No-op when the current target is already valid; rewrites the whole zip
-    (never appends) to avoid duplicate entries."""
-    import re
-    with zipfile.ZipFile(pptx_path) as z:
-        names = z.namelist()
-        layouts = sorted(nm for nm in names
-                         if re.fullmatch(r"ppt/slideLayouts/slideLayout\d+\.xml", nm))
-        if not layouts:
-            return
-        target = "../slideLayouts/" + os.path.basename(layouts[0])
-        buf = {}
-        for nm in names:
-            if not re.fullmatch(r"ppt/slides/_rels/slide\d+\.xml\.rels", nm):
-                continue
-            txt = z.read(nm).decode("utf-8")
-            m = re.search(r'Type="[^"]*/slideLayout" Target="([^"]+)"', txt)
-            cur = m.group(1) if m else None
-            if cur and ("ppt/slideLayouts/" + cur.rsplit("/", 1)[-1]) in names:
-                continue  # already points at an existing layout
-            txt2 = re.sub(r'(Type="[^"]*/slideLayout" Target=")[^"]+(")',
-                          rf"\g<1>{target}\g<2>", txt)
-            if txt2 != txt:
-                buf[nm] = txt2
-    if not buf:
-        return
-    tmp = pptx_path + ".fixtmp"
-    with zipfile.ZipFile(pptx_path) as zin, \
-         zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
-        for item in zin.infolist():
-            zout.writestr(item, buf.get(item.filename) or zin.read(item.filename))
-    os.replace(tmp, pptx_path)
+            if path and os.path.isfile(path):
+                os.remove(path)
+        except OSError:
+            pass
+    report = {"status": "error", "partial": True, "error_code": error.code,
+              "errors": [{"code": error.code, "message": error.message,
+                          "details": error.details}],
+              "out": args.out, "template": args.template,
+              "mode": "template-safe-subset", "supported_scope": SUPPORTED_SCOPE}
+    if args.report:
+        with open(args.report, "w", encoding="utf-8") as fh:
+            json.dump(report, fh, ensure_ascii=False, indent=2, sort_keys=True)
+            fh.write("\n")
+    print(f"ERROR [{error.code}]: {error.message}", file=sys.stderr)
+    raise SystemExit(2)
 
 
 def main():
     ap = argparse.ArgumentParser(description="Build an editable PPTX from a slide ledger (stdlib).")
     ap.add_argument("--ledger", required=True)
     ap.add_argument("--style", required=True)
-    ap.add_argument("--assets", default=".")
-    ap.add_argument("--template", default=None)
+    ap.add_argument("--assets", default=None,
+                    help="asset directory; when explicit, every file in it is fingerprinted")
+    ap.add_argument("--template", default=None,
+                    help="fail-closed single-master/theme 16:9 safe-subset adaptation")
     ap.add_argument("--out", required=True)
     ap.add_argument("--report", default=None)
+    ap.add_argument("--fingerprint-out", default=None,
+                    help="fingerprint JSON path (default: <out>.fingerprint.json)")
+    ap.add_argument("--strict-layout", action="store_true",
+                    help="exit 2 when warnings include delivery-blocking layout issues")
     args = ap.parse_args()
+    warnings = []
+    template_info = None
+    mode = "scratch"
+    if args.template:
+        mode = "template-safe-subset"
+        try:
+            template_info = analyze_template(args.template)
+        except TemplateUnsupported as error:
+            reject_template(args, error)
 
     with open(args.ledger, encoding="utf-8") as fh:
         ledger = json.load(fh)
     with open(args.style, encoding="utf-8") as fh:
         style = json.load(fh)
-    warnings = []
-    mode = "scratch"
-    theme_applied = {}
-    if args.template:
-        if not os.path.exists(args.template):
-            raise SystemExit(f"ERROR: template not found: {args.template}")
-        mode = "template-repack"
-        theme = extract_theme(args.template)
-        if theme:
-            style = adapt_style_to_theme(style, theme, warnings)
-            theme_applied = {"colors_mapped": style.get("_theme_applied", {}),
-                             "ea_font": style.get("ea_font"),
-                             "slots_read": sorted(theme.get("colors", {}).keys())}
-        else:
-            warnings.append("no theme part readable in template; style preset kept")
-        n = template_repack(args.template, ledger, style, args.assets, args.out, warnings)
-    else:
-        n = build_deck(ledger, style, args.assets, args.out, warnings)
-    report = {"out": args.out, "mode": mode, "slides": n,
-              "theme_adaptation": theme_applied,
-              "warnings": warnings,
-              "size_bytes": os.path.getsize(args.out)}
+    requested_style = copy.deepcopy(style)
+    if template_info is not None:
+        theme = extract_theme(template_info["theme"],
+                              template_info["_parts"][template_info["theme"]])
+        style, adaptation = adapt_style_to_theme(style, theme, warnings)
+        template_info["theme_adaptation"] = adaptation
+    build_ledger = copy.deepcopy(ledger)  # keep the canonical input free of _rid/_w/_h
+    assets_dir = args.assets or "."
+    visible_ledger = {"meta": ledger.get("meta", {}),
+                      "slides": [{k: v for k, v in slide.items() if k != "notes"}
+                                 for slide in ledger.get("slides", [])]}
+    font_issue = cjk_font_issue(json.dumps(visible_ledger, ensure_ascii=False))
+    if font_issue:
+        warnings.append(font_issue)
+    try:
+        n = build_deck(build_ledger, style, assets_dir, args.out, warnings,
+                       template_info=template_info)
+    except TemplateUnsupported as error:
+        reject_template(args, error)
+    with zipfile.ZipFile(args.out) as built:
+        for issue in pptx_layout_issues(built):
+            if issue not in warnings:
+                warnings.append(issue)
+    delivery_errors, _ = split_issues(warnings)
+    fingerprint_path = args.fingerprint_out or args.out + ".fingerprint.json"
+    fingerprint = write_build_fingerprint(
+        args.out, args.ledger, args.style, ledger, requested_style, style, assets_dir,
+        args.assets is not None, args.template, mode, args.strict_layout,
+        fingerprint_path, args.report, template_info=template_info)
+    report = {"status": "ok", "partial": False,
+              "out": args.out, "mode": mode, "slides": n,
+              "warnings": warnings, "supported_scope": SUPPORTED_SCOPE,
+              "delivery_errors": delivery_errors,
+              "layout_status": "fail" if delivery_errors else "pass",
+              "size_bytes": os.path.getsize(args.out),
+              "pptx_sha256": fingerprint["pptx_sha256"],
+              "fingerprint": fingerprint["fingerprint"],
+              "fingerprint_file": fingerprint_path,
+              "builder_version": PPTX_BUILDER_VERSION,
+              "effective_style_sha256": fingerprint["effective_style"]["canonical_sha256"],
+              "template_sha256": fingerprint["template_sha256"],
+              "renderer": fingerprint["renderer"]}
+    if template_info is not None:
+        report.update({"selected_layout": template_info["selected_layout"],
+                       "selected_master": template_info["master"],
+                       "selected_theme": template_info["theme"],
+                       "notes_master": template_info["notes_master"],
+                       "theme_adaptation": template_info["theme_adaptation"],
+                       "verification": template_info["verification"]})
     if args.report:
         with open(args.report, "w", encoding="utf-8") as fh:
-            json.dump(report, fh, ensure_ascii=False, indent=2)
+            json.dump(report, fh, ensure_ascii=False, indent=2, sort_keys=True)
+            fh.write("\n")
     for w in warnings:
         print(f"WARN: {w}", file=sys.stderr)
     print(f"OK: wrote {args.out} ({n} slides, mode={mode}, {len(warnings)} warning(s))")
+    print(f"FINGERPRINT {fingerprint['fingerprint']} -> {fingerprint_path}")
+    if args.strict_layout and delivery_errors:
+        sys.exit(2)
 
 
 if __name__ == "__main__":

@@ -57,6 +57,8 @@ Python 3 标准库与 matplotlib，渲染器在运行时自动探测（见第 6 
    目标导出格式/尺寸/分辨率、编辑对象（若是编辑任务）。
 2. 读 `task.md` 与材料清单；用 pdf-text-tool 抽取论文文本，用 pdf-render-tool 查看原图版式。
 3. 在 `/app/work/` 建工作目录。**先保存一份能跑通的最小交付，再迭代改进**（运行预算有限）。
+   立即建立诚实 partial 脚手架，后续每完成一个阶段用 `--file` 追加主产物：
+   `python3 /skills/weekly-skill/scripts/workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint; enhancement in progress"`。
 
 ### 阶段 1：实体-关系-数据抽取（台账）
 用脚本初始化并校验台账（schema 见 `references/figure-spec-schema.md`）：
@@ -69,19 +71,42 @@ python3 /skills/weekly-skill/scripts/ledger.py validate \
 `ledger.json` 手工编写（JSON），内容来自材料：
 - `entities[]`：每个科学实体（基因、蛋白、代谢物、细胞、仪器、步骤……）含 `id/name/type/source{file,page,section,quote}`。
 - `relations[]`：实体间关系，含 `from/to/kind/direction/source`。`kind` 只允许受控词表：
-  `activate | inhibit | bind | translocate | indirect | contains | flow | parallel`（语义见 `references/entity-relation-grammar.md`）。
+  `activate | inhibit | bind | translocate | indirect | contains | flow | parallel`。
+  **词表唯一来源为 `references/relation-kinds.json`，校验器与构建器启动时共同加载**（可用 `--vocab` 覆盖）；
+  语义与绘制规则见 `references/entity-relation-grammar.md`。`parallel` 默认"同层并列、无连线"，
+  需要显式连接时在 spec 边设 `route: "double"` 画双实线。
 - `data[]`：入图数值（数值、单位、条件、来源定位）。
 - `constraints[]`：图面约束（目标期刊栏宽、子图编号、配色要求、编辑范围等）。
 - `uncertainties[]`：材料含糊或缺失之处及处置方式。
 
 **校验必须通过**：关系端点都在实体表中；方向与材料一致；无法定位来源的条目不得进入图稿。
+实体 display 名与图中简称不同时，把简称登记进别名表（实体条目 `aliases` 或台账顶层
+`aliases: {"E1": [...]}`）；入图的每个数值在 `data[]` 中登记（后述交叉校验强制核对）。
 
 ### 阶段 2：图稿规划
 按 `references/entity-relation-grammar.md` 的图形语法把台账翻译成布局：
 - 包含→嵌套分区/泳道；并列→同层对齐；上下游/因果→箭头方向=信息流向；时序→左到右或上到下。
 - 箭头语义：激活=三角箭头；抑制=T 形端头；结合=圆点；转运=虚线+开放箭头；间接作用=虚线。
+- 节点较多或坐标难以稳定规划时，使用可选粗排：spec 设 `"layout": {"mode": "auto"}`
+  或构建命令加 `--auto-layout`，只提供泳道与关系即可按拓扑分层（源→汇）+ 泳道分行自动布点；
+  Agent 只调局部。`--auto-fix` 自动应用 QA 安全修复（clamp 入画布、移入泳道、启用 avoid_nodes）。
 - 先写 `figure_spec.json`（节点/边/分区/图例/子图标签），每个节点与边带 `source_id` 回指台账。
-- 图例只解释图中真实出现的符号与颜色；颜色数与分类数一致。
+  构建时自动执行 `layout_qa()`：节点/图例越界（附 clamp 建议坐标）、边穿无关节点、
+  边标签碰撞、泳道分组不一致都会进入 warnings；穿越或标签碰撞的边设 `"avoid_nodes": true`
+  让构建器自动绕行/偏移（references/figure-spec-schema.md「几何版面 QA」）。
+- 图例只解释图中真实出现的符号与颜色；颜色数与分类数一致。`layout_qa()` 自动比对
+  图例与实际 edge kinds、节点 fill/stroke，缺项/冗余项均警告；彩色边的箭头端头自动同色。
+- **规格写完后必须做语义交叉校验**（不是可选项）：
+
+```bash
+python3 /skills/weekly-skill/scripts/ledger.py validate \
+  --ledger /app/work/ledger.json --spec /app/work/figure_spec.json \
+  --report /app/work/spec_report.json
+```
+
+  强制规则（详见 references/figure-spec-schema.md）：spec 边的 kind 与台账关系一致、
+  端点实体经节点 source_id 回指一致、节点 label 与实体 name/别名一致、
+  节点标签中的数值都在台账 data[] 中。任一违反以 exit 2 阻止交付。
 
 ### 阶段 3：生成可编辑源文件（示意图）
 ```bash
@@ -92,6 +117,8 @@ python3 /skills/weekly-skill/scripts/svg_schematic.py \
 ```
 输出分层 SVG：`layer-panels / layer-lanes / layer-nodes / layer-edges / layer-legend`，
 每个实体一个 `<g id="node-...">`，含真实 `<text>` 与 `data-source` 溯源属性。
+构建完成后打印并写入可复现性指纹（默认 `<out>.fingerprint.json`，可用 `--fingerprint-out` 指定）：
+`sha256(规范化 spec JSON) + 构建器版本`，同一 spec 重跑指纹必须一致。
 **编辑任务**：读取既有 SVG 或规格，仅修改受影响的节点/边/文本，保留其余图层与溯源属性，并在变更记录中说明。
 
 ### 阶段 4：数据图表（如图型要求）
@@ -102,26 +129,55 @@ python3 /skills/weekly-skill/scripts/chart_from_data.py \
 ```
 图例项**只能**来自数据表的真实系列/分类；输出 `chart.svg`（可编辑文字）、`chart.pdf`、`chart.png`
 与 `chart.mapping.json`（图例项→数据列→颜色→来源文件）。改数据后重跑同一命令即可同步更新图。
+检测到 CJK 标签时自动按优先序配置可用 CJK 字体并关闭 unicode minus；无 CJK 字体时记录
+`cjk_font_missing` 警告，不得只报主字体缺失就导出方框字。
+图表构建同样输出 `<out-prefix>.fingerprint.json`：哈希覆盖规范化 chart spec、**CSV 原始字节**
+与构建器版本，并写入 `chart.mapping.json` 的 `fingerprint` 字段。
+**数据完整性**：重复 `(x, series)` 键默认报错，必须显式选择 `aggregate`（mean/sum/median/min/max/first）；
+`categories` 声明的期望类别缺失、某系列缺类别、多余 y 列被忽略均有明确警告并写入 mapping 的
+`data_quality`，杜绝"图看起来对但少了数据"。
 
 ### 阶段 5：导出与合规检查
+
+**导出前必须用最终 spec 再跑一次交叉校验**（图表/布局调整后 spec 可能已变化）：
+
+```bash
+python3 /skills/weekly-skill/scripts/ledger.py validate \
+  --ledger /app/work/ledger.json --spec /app/work/figure_spec.json \
+  --report /app/work/spec_report.json
+```
+
+`spec_report.json` 存在 `errors`（exit 2）时**禁止导出与交付**，先修 spec 或台账；
+该报告将在阶段 7 原样写入 `result.json` 的 `checks.spec`。
+
 ```bash
 python3 /skills/weekly-skill/scripts/export_check.py \
   --svg /app/output/figure_editable.svg \
   --out-prefix /app/output/figure \
-  --formats pdf,png --dpi 300 --font "Arial" \
+  --ledger /app/work/ledger.json --font "Arial" \
   --report /app/output/export_report.json
 ```
 检查项（细则见 `references/export-compliance.md`）：SVG 良构、文字为真实文本元素、字体可用/已嵌入、
-线宽≥0.5 pt、尺寸与目标栏宽一致、导出 PDF/PNG 成功。渲染器按 `rsvg-convert → inkscape → cairosvg →
+线宽≥0.5 pt、尺寸与目标栏宽一致、导出 PDF/PNG 成功。`--ledger` 自动读取 constraints[] 中
+`kind=export` 的栏宽 mm、DPI 与格式（显式 CLI 参数优先），无需 Agent 手动转录。渲染器按
+`rsvg-convert → inkscape → cairosvg →
 LibreOffice(office-renderer)` 顺序探测；PDF→PNG 用 pdf-render-tool（pdftoppm）。
 **没有任何渲染器可用时**：保留 SVG 源文件，在 `export_report.json` 与 `result.json` 中如实写明导出失败原因，
-不得伪造导出件。
+不得伪造导出件。导出件先写入临时目录，全部核验后原子替换：仅接受本次生成的非空文件，
+检查 PDF/PNG magic、PNG 实际像素与 pHYs DPI、PDF 字体存在及嵌入（pdffonts 缺失记 cannot verify）；
+既有旧文件不计入本次产物。
 
 ### 阶段 6：溯源、变更与预览
 在 `/app/output/` 写：
 - `provenance.json`：图面元素 id → 台账条目 → 来源定位（文件/页/章节/摘录）；图表另附 `chart.mapping.json`。
 - `changes.json`：编辑任务的前后对照（改了哪些元素、依据哪条来源、谁/何时确认）；生成任务记录关键决策。
 - `preview_*.png / preview_*.pdf`：由导出件真实渲染的预览（PDF 经 pdftoppm 转 PNG），供人工快速核图。
+
+### 编辑任务的未编辑部件不变式
+
+按 `references/edit-operations.md` 提供 base/edited spec 与显式 ops，运行 `scripts/edit_check.py`。
+除声明目标外，所有对象的文本、几何、样式、source_id、来源、数据引用和未知字段哈希必须不变；
+提供前后 SVG 时逐 XML 图元核验。未声明修改、增删或不支持操作 exit 2；edit_report 失败不得标 completed。
 
 ### 阶段 7：交付 result.json
 `/app/output/result.json` 必须包含 `case_id` 与案例 `output_contract` 列出的**全部原始字段**（字段名原样保留），
@@ -130,7 +186,30 @@ LibreOffice(office-renderer)` 顺序探测；PDF→PNG 用 pdf-render-tool（pdf
 - `files`：交付文件相对路径清单（源文件、导出件、预览、报告）；
 - `sources`：材料清单与版本（文件名、页码范围）；
 - `uncertainty`：未决问题与置信度；
-- `checks`：台账校验、导出检查的通过/警告摘要。
+- `checks`：台账校验、**spec 交叉校验（`spec_report.json` 原样摘要）**、导出检查的通过/警告摘要，
+  以及 **`reproducible`**（每个图稿/图表的指纹、spec/data 哈希、构建器版本与指纹文件路径）；
+  三段报告缺一不可，`spec` 段必须含 `valid`、`errors`、`warnings` 与 `vocabulary` 字段。
+  `result_check.py` 会核对 `reproducible` 中声明的指纹与实际 `.fingerprint.json` 一致。
+
+**写完 result.json 后必须通过交付门禁**（非零退出码即阻止交付）：
+
+```bash
+python3 /skills/weekly-skill/scripts/result_check.py \
+  --case /input/case.json --result /app/output/result.json \
+  --work-dir /app/work --report /app/output/result_check.json
+```
+
+`result_check.py` 为九题共用的配置驱动实现；本题报告族由 `references/result-check-config.json`
+定义为 ledger/spec/export 并要求 reproducible。它核验：案例 `output_contract` 必需字段齐全、`case_id` 一致、`files`
+声明的每个文件真实存在、`status`/`checks` 与实际 ledger/spec/export 报告一致
+（以工作目录中的最终报告为准，输出副本不一致即报错）、`partial/failed` 必须有 `limits`。
+门禁未通过时修正 result.json 或补齐产物后重跑，不得绕过。
+构建器与检查器均支持 `--strict-layout`：越界、缺字形、文本裁切、图例与图面不一致、元素重叠
+写入 `delivery_errors` 并在严格模式提前 exit 2；result_check **始终**禁止这些问题标 completed，
+即使不传 flag。普通配色、间距、无字形证据的字体替换保持 warning。
+每次构建写 `<out>.fingerprint.json`，覆盖 spec/ledger、样式/布局、字体、源数据与图片原始字节、
+构建器版本及渲染器版本；SVG ID 使用稳定 sha256，禁用进程随机 hash()。导出报告另写 delivery_fingerprint，
+绑定输入 SVG、实际渲染器/版本与导出参数。
 
 ## 5. 输入输出速查
 
@@ -159,6 +238,42 @@ LibreOffice(office-renderer)` 顺序探测；PDF→PNG 用 pdf-render-tool（pdf
 
 ## 8. 维护信息
 
-- 版本：1.0.0（2026-11，Playground 周赛提交版）。脚本仅依赖 Python ≥3.8 标准库与 matplotlib。
-- 复用：受控关系词表、导出检查清单、图例-数据映射规范均可直接搬到其他绘图任务。
+- 版本：1.7.0（2026-12，完整可复现指纹版）。脚本仅依赖 Python ≥3.8 标准库与 matplotlib。
+  v1.7.0：稳定 sha256 ID；完整输入/环境指纹与导出交付指纹。
+  v1.6.4：共享 delivery_policy.py 与 --strict-layout；交付级问题始终禁止 completed。
+  v1.6.3：临时目录导出+原子发布，校验本次产物、magic、PNG 像素/DPI、PDF 字体嵌入。
+  v1.6.3：临时目录导出+原子发布，校验本次产物、magic、PNG 像素/DPI、PDF 字体嵌入。
+  v1.6.2：result_check.py 抽为九题共用校验器，references/result-check-config.json 配置各题报告族。
+  v1.6.2：result_check.py 抽为九题共用校验器，references/result-check-config.json 配置各题报告族。
+  v1.6.1：补齐合成 case.mock.json；统一 title 为底部图注；箭头端头按边色生成 marker 变体；
+  v1.6.1：补齐合成 case.mock.json；统一 title 为底部图注；箭头端头按边色生成 marker 变体；
+  layout_qa 核验图例与图面符号/颜色；export_check `--ledger` 自动应用 export 约束。
+  v1.6.0：可选拓扑分层+泳道分行自动布局、layout_qa `--auto-fix`、CJK/拉丁超宽断行与尺寸建议；
+  v1.6.0：可选拓扑分层+泳道分行自动布局、layout_qa `--auto-fix`、CJK/拉丁超宽断行与尺寸建议；
+  图表重复键默认报错（须显式 aggregate）、缺失类别与忽略 y 列警告。
+  v1.5.0：SVG 与图表构建器输出 sha256 指纹（规范化 spec、图表另含 CSV 原始字节、构建器版本）；
+  v1.5.0：SVG 与图表构建器输出 sha256 指纹（规范化 spec、图表另含 CSV 原始字节、构建器版本）；
+  `result.json.checks.reproducible` 记录并由 `result_check.py` 强制核对。
+  v1.4.0：新增 `result_check.py`，核验 output_contract 必需字段、文件真实存在、
+  v1.4.0：新增 `result_check.py`，核验 output_contract 必需字段、文件真实存在、
+  status/checks 与实际报告一致；非零退出码阻止交付。
+  v1.3.3：阶段 2 末尾与阶段 5 导出前均强制 `ledger.py validate --spec`，
+  v1.3.3：阶段 2 末尾与阶段 5 导出前均强制 `ledger.py validate --spec`，
+  `spec_report.json` 原样写入 `result.json.checks.spec`，有 error 时禁止导出交付。
+  v1.3.2：`chart_from_data.py` 检测标签/数据中的 CJK 字符，按优先序配置可用 CJK 字体，
+  v1.3.2：`chart_from_data.py` 检测标签/数据中的 CJK 字符，按优先序配置可用 CJK 字体，
+  设置 `axes.unicode_minus=False`，无 CJK 字体时记录 `cjk_font_missing` 警告。
+  v1.3.1：`export_check.py` 的 fc-list 探测改为读取全量 stdout（不再截断 400 字符），
+  fc-list 本身失败时记录 `warn: cannot verify`；修复此前环境字体误报。
+  v1.3：新增 `layout_qa()`（画布越界 clamp 建议、边穿节点、边标签碰撞、泳道分组一致性），
+  边级 `avoid_nodes` 自动绕行与标签法线偏移。
+  v1.3：新增 `layout_qa()`（画布越界 clamp 建议、边穿节点、边标签碰撞、泳道分组一致性），
+  边级 `avoid_nodes` 自动绕行与标签法线偏移。
+  v1.2：`--spec` 交叉校验升级为强制语义核对（边 kind/端点实体、节点 label↔实体 name/别名、
+  节点数值↔台账 data[]），主流程阶段 2 写入必做命令。
+  v1.2：`--spec` 交叉校验升级为强制语义核对（边 kind/端点实体、节点 label↔实体 name/别名、
+  节点数值↔台账 data[]），主流程阶段 2 写入必做命令。
+  v1.1：`references/relation-kinds.json` 成为两脚本共用的唯一关系词表；
+  补齐 `parallel` 图形实现（默认同层并列无连线 + 未对齐警告；`route: "double"` 双实线）。
+- 复用：受控关系词表（relation-kinds.json）、导出检查清单、图例-数据映射规范均可直接搬到其他绘图任务。
 - 已知边界：自动布局只做对齐/避让的浅层检查，复杂通路图仍需人工微调坐标；统计图表的统计方法选择不在范围内。

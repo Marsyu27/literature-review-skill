@@ -1,0 +1,10 @@
+{
+  "_notice": "GA layout preset: left-to-top-to-center-to-right radial focus for result-centric abstracts. Canvas 1200x675 (16:9).",
+  "canvas": {"width": 1200, "height": 675},
+  "slots": [
+    {"id": "p1", "rect": [0.020, 0.250, 0.250, 0.500]},
+    {"id": "p2", "rect": [0.310, 0.060, 0.380, 0.180]},
+    {"id": "p3", "rect": [0.310, 0.280, 0.380, 0.470]},
+    {"id": "p4", "rect": [0.730, 0.250, 0.250, 0.500]}
+  ]
+}

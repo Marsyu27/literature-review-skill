@@ -19,6 +19,7 @@ chart_spec JSON (see references/spec-schema.md for the full contract):
      "x_label": "Dose (nM)", "y_label": "Response (%)",
      "colors": {"A549": "#4C78A8"}, "palette": [...],
      "log_y": false, "n_note": "n = 3",
+      "aggregate": "mean",  # REQUIRED when duplicate (x,series) or heatmap cells exist
      "significance": [{"x1": "0", "x2": "10", "stars": "**", "series": "A549"}]},
     {"label": "b", "chart": "heatmap", "data": "table2.csv",
      "row": "gene", "col": "sample", "value": "log2fc",
@@ -33,7 +34,13 @@ import csv
 import json
 import math
 import os
+import re
 import sys
+
+from delivery_policy import delivery_fields
+from reproducibility import file_record, make_fingerprint, write_fingerprint
+
+CHART_BUILDER_VERSION = "1.7.0"
 
 DEFAULT_PALETTE = ["#4C78A8", "#F58518", "#54A24B", "#E45756", "#72B7B2",
                    "#EECA3B", "#B279A2", "#FF9DA6", "#9D755D", "#BAB0AC"]
@@ -104,6 +111,74 @@ def series_of(rows, panel, ycol):
     return names, groups
 
 
+AGGREGATES = ("mean", "sum", "median", "min", "max", "first")
+
+
+def aggregate_values(vals, method):
+    if method == "mean":
+        return sum(vals) / len(vals)
+    if method == "sum":
+        return sum(vals)
+    if method == "median":
+        ordered = sorted(vals)
+        mid = len(ordered) // 2
+        return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2.0
+    if method == "min":
+        return min(vals)
+    if method == "max":
+        return max(vals)
+    return vals[0]  # explicit first
+
+
+def error_measure_name(header):
+    """Name the precomputed error measure ONLY if the column header itself says so."""
+    h = str(header).lower()
+    if "sem" in h or "stderr" in h or h.strip() in ("se", "s.e.", "s.e.m."):
+        return "SEM"
+    if "sd" in h or "std" in h or "stdev" in h:
+        return "SD"
+    if "ci" in h:
+        return "CI"
+    return "error values"
+
+
+def duplicate_figure_note(method, min_n, max_n, chart, error_col):
+    """Suggested figure legend note; states only the applied aggregation, the real
+    replicate counts, and the source error column -- no statistics are invented."""
+    n_txt = f"n={min_n}" if min_n == max_n else f"n={min_n}-{max_n}"
+    subject = "Cell values" if chart == "heatmap" else ("Bars" if chart in ("bar", "grouped_bar")
+                                                        else "Points")
+    note = f"{subject} show {method} of {n_txt} replicates"
+    if error_col:
+        note += (f"; error bars show precomputed {error_measure_name(error_col)} "
+                 f"from column '{error_col}'")
+    return note + "."
+
+
+def resolve_duplicates(duplicates, panel, mapping):
+    """Duplicate keys must never be silently discarded or overwritten."""
+    if not duplicates:
+        return panel.get("aggregate")
+    method = panel.get("aggregate")
+    if method not in AGGREGATES:
+        raise SystemExit(f"ERROR: duplicate_keys: {len(duplicates)} keys have multiple rows, "
+                         f"e.g. {duplicates[:5]}. Refusing to drop/overwrite data silently; "
+                         f"set panel 'aggregate' explicitly to one of {AGGREGATES}.")
+    dq = mapping.setdefault("data_quality", {})
+    dq["duplicate_keys"] = duplicates
+    dq["aggregate"] = method
+    ns = [len(d["rows"]) for d in duplicates]
+    replicates = {"n_keys": len(duplicates), "min_n": min(ns), "max_n": max(ns)}
+    if min(ns) == max(ns):
+        replicates["n_per_key"] = min(ns)
+    dq["replicates"] = replicates
+    dq["figure_note"] = duplicate_figure_note(method, min(ns), max(ns),
+                                              panel.get("chart"), panel.get("error"))
+    mapping["warnings"].append(f"duplicate_keys: {len(duplicates)} duplicated keys aggregated "
+                               f"with explicit method '{method}'; all source rows retained in mapping")
+    return method
+
+
 def draw_categorical(ax, panel, rows, cols, mapping):
     """bar / grouped_bar with optional error bars and significance brackets."""
     xcol, ycol, ecol = panel["x"], panel["y"], panel.get("error")
@@ -116,24 +191,41 @@ def draw_categorical(ax, panel, rows, cols, mapping):
         if r[xcol] not in cats:
             cats.append(r[xcol])
     skipped = []
+    hits = {(s, c): [(rn, r) for rn, r in groups[s] if r[xcol] == c]
+            for s in names for c in cats}
+    duplicates = [{"series": s, "category": c, "rows": [rn for rn, _ in hit]}
+                  for (s, c), hit in hits.items() if len(hit) > 1]
+    aggregate = resolve_duplicates(duplicates, panel, mapping)
     n_s = len(names)
     width = 0.8 / n_s
     for si, s in enumerate(names):
         xs, ys, es, rownos = [], [], [], []
         for ci, c in enumerate(cats):
-            hit = [(rn, r) for rn, r in groups[s] if r[xcol] == c]
+            hit = hits[(s, c)]
             if not hit:
                 continue
-            rn, row = hit[0]
-            v = fnum(row[ycol], f"{s}/{c}", skipped, rn)
-            if v is None:
+            vals, rows_used = [], []
+            for rn, row in hit:
+                v = fnum(row[ycol], f"{s}/{c}", skipped, rn)
+                if v is not None:
+                    vals.append(v)
+                    rows_used.append(rn)
+            if not vals:
                 continue
             xs.append(ci + (si - (n_s - 1) / 2.0) * width)
-            ys.append(v)
-            rownos.append(rn)
+            ys.append(aggregate_values(vals, aggregate) if len(vals) > 1 else vals[0])
+            rownos.extend(rows_used)
             if ecol:
-                e = fnum(row[ecol], f"error {s}/{c}", skipped, rn)
-                es.append(e if e is not None else 0.0)
+                evals = []
+                for rn, row in hit:
+                    e = fnum(row[ecol], f"error {s}/{c}", skipped, rn)
+                    if e is not None:
+                        evals.append(e)
+                if len(set(evals)) > 1:
+                    raise SystemExit(f"ERROR: duplicate {s}/{c} rows have different error values "
+                                     f"{evals}; precompute the aggregated error or make the "
+                                     f"source error values consistent")
+                es.append(evals[0] if evals else 0.0)
         ax.bar(xs, ys, width=width * 0.92, label=s, color=colors[s],
                edgecolor="black", linewidth=0.5,
                yerr=es if ecol else None, capsize=2.5,
@@ -157,21 +249,33 @@ def draw_xy(ax, panel, rows, cols, mapping, kind):
     names, groups = series_of(rows, panel, ycol)
     colors = resolve_colors(names, panel)
     skipped = []
+    points = {}
+    duplicates = []
     for s in names:
-        xs, ys, rownos = [], [], []
+        by_x = {}
         for rn, r in groups[s]:
             x = fnum(r[xcol], f"{s}/x", skipped, rn)
-            y = fnum(r[ycol], f"{s}/y", skipped, rn)
-            if x is None or y is None:
-                continue
-            xs.append(x)
-            ys.append(y)
-            rownos.append(rn)
+            if x is not None:
+                by_x.setdefault(x, []).append((rn, r))
+        points[s] = by_x
+        for x, hit in by_x.items():
+            if len(hit) > 1:
+                duplicates.append({"series": s, "x": x, "rows": [rn for rn, _ in hit]})
+    aggregate = resolve_duplicates(duplicates, panel, mapping)
+    for s in names:
+        xs, ys, rownos = [], [], []
+        for x in sorted(points[s]):
+            vals, rows_used = [], []
+            for rn, r in points[s][x]:
+                y = fnum(r[ycol], f"{s}/y", skipped, rn)
+                if y is not None:
+                    vals.append(y)
+                    rows_used.append(rn)
+            if vals:
+                xs.append(x)
+                ys.append(aggregate_values(vals, aggregate) if len(vals) > 1 else vals[0])
+                rownos.extend(rows_used)
         if kind == "line":
-            order = sorted(range(len(xs)), key=lambda i: xs[i])
-            xs = [xs[i] for i in order]
-            ys = [ys[i] for i in order]
-            rownos = [rownos[i] for i in order]
             ax.plot(xs, ys, marker="o", markersize=3.5, label=s, color=colors[s])
         else:
             ax.scatter(xs, ys, s=20, label=s, color=colors[s],
@@ -234,11 +338,23 @@ def draw_heatmap(ax, panel, rows, cols, mapping, fig):
     grid = [[None] * len(cn_order) for _ in rn_order]
     cell_rows = {}
     skipped = []
+    cells = {}
     for i, r in enumerate(rows, start=1):
-        v = fnum(r[vcol], f"{r[rcol]}/{r[ccol]}", skipped, i)
-        ri, ci = rn_order.index(r[rcol]), cn_order.index(r[ccol])
-        grid[ri][ci] = v
-        cell_rows[f"{r[rcol]}|{r[ccol]}"] = i
+        key = f"{r[rcol]}|{r[ccol]}"
+        cells.setdefault(key, []).append((i, r))
+    duplicates = [{"cell": key, "rows": [i for i, _ in hit]}
+                  for key, hit in cells.items() if len(hit) > 1]
+    aggregate = resolve_duplicates(duplicates, panel, mapping)
+    for key, hit in cells.items():
+        vals, rows_used = [], []
+        for i, r in hit:
+            v = fnum(r[vcol], key, skipped, i)
+            if v is not None:
+                vals.append(v)
+                rows_used.append(i)
+        ri, ci = rn_order.index(hit[0][1][rcol]), cn_order.index(hit[0][1][ccol])
+        grid[ri][ci] = aggregate_values(vals, aggregate) if len(vals) > 1 else (vals[0] if vals else None)
+        cell_rows[key] = rows_used
     import numpy as np
     mask = [[v is None for v in row] for row in grid]
     arr = np.ma.array([[v if v is not None else 0.0 for v in row] for row in grid], mask=mask)
@@ -282,35 +398,145 @@ def draw_significance(ax, panel, mapping):
         mapping.setdefault("significance", []).append(sig)
 
 
+CJK_RE = re.compile(r"[㐀-䶿一-鿿豈-﫿　-〿＀-￯]")
+CJK_FONT_PREFERENCE = ["Noto Sans CJK SC", "Noto Sans CJK JP", "Source Han Sans SC",
+                       "Source Han Sans", "WenQuanYi Micro Hei", "WenQuanYi Zen Hei",
+                       "SimHei", "Microsoft YaHei"]
+
+
+def select_cjk_fonts(available):
+    return [name for name in CJK_FONT_PREFERENCE if name in available]
+
+
+def configure_cjk_fonts(text, available, rc, warnings):
+    """Prefer real CJK fonts when labels/data contain CJK; disable unicode minus;
+    explicit cjk_font_missing warning instead of a vague main-font warning."""
+    if not CJK_RE.search(text):
+        return
+    rc["axes.unicode_minus"] = False
+    cjk_fonts = select_cjk_fonts(available)
+    if cjk_fonts:
+        base = rc.get("font.family", "DejaVu Sans")
+        rc["font.family"] = cjk_fonts + [base]
+    else:
+        warnings.append(
+            "cjk_font_missing: CJK characters detected in chart labels/data but none of "
+            + ", ".join(CJK_FONT_PREFERENCE) + " is available; exported glyphs may render "
+            "as boxes. Install Noto Sans CJK SC (or another listed font) and rerun.")
+
+
+def check_text_canvas(fig, warnings):
+    """Detect rendered text whose bounding box actually leaves the figure canvas."""
+    from matplotlib.text import Text
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    width, height = fig.bbox.width, fig.bbox.height
+    for artist in fig.findobj(match=Text):
+        if not artist.get_visible() or not artist.get_text():
+            continue
+        # Matplotlib creates automatic ticks just beyond the view interval and
+        # culls them at draw time. Their window extents are not delivered ink.
+        outside_tick = False
+        for ax in fig.axes:
+            if artist in ax.get_xticklabels():
+                lo, hi = sorted(ax.get_xlim())
+                outside_tick = not lo <= artist.get_position()[0] <= hi
+            if artist in ax.get_yticklabels():
+                lo, hi = sorted(ax.get_ylim())
+                outside_tick = not lo <= artist.get_position()[1] <= hi
+        if outside_tick:
+            continue
+        try:
+            box = artist.get_window_extent(renderer=renderer)
+        except (RuntimeError, ValueError):
+            continue
+        if box.x0 < -1 or box.y0 < -1 or box.x1 > width + 1 or box.y1 > height + 1:
+            sample = artist.get_text().replace("\n", " ")[:60]
+            warnings.append(f"canvas_out_of_bounds: text '{sample}' extends outside "
+                            f"the canvas (bbox {box.x0:.1f},{box.y0:.1f}.."
+                            f"{box.x1:.1f},{box.y1:.1f}; canvas {width:.1f}x{height:.1f})")
+
+
+def build_fingerprint(spec, spec_path, style, style_path, ledger, ledger_path,
+                      data_paths, asset_paths, requested_font, rc, layout, renderer,
+                      out_path):
+    """Bind canonical spec/ledger/style, exact table/assets, fonts and renderer."""
+    inputs = [file_record(spec_path, "spec", spec),
+              file_record(style_path, "style", style)]
+    if ledger_path:
+        inputs.append(file_record(ledger_path, "ledger", ledger))
+    inputs.extend(file_record(path, "data") for path in data_paths)
+    inputs.extend(file_record(path, "asset") for path in asset_paths)
+    font = {"requested_family": requested_font, "actual_family": rc["font.family"],
+            "parameters": {"svg.fonttype": rc["svg.fonttype"],
+                           "pdf.fonttype": rc["pdf.fonttype"],
+                           "font.size": rc.get("font.size")}}
+    payload = make_fingerprint(
+        "chart_build.py", CHART_BUILDER_VERSION, renderer,
+        {"spec": spec, "ledger": ledger, "layout": layout, "style": style},
+        inputs, font,
+        {"output_formats": ["svg", "pdf", "png"], "png_dpi": layout["dpi"]})
+    return write_fingerprint(out_path, payload)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Build charts from source data with row-level mapping.")
     ap.add_argument("--spec", required=True)
     ap.add_argument("--data-dir", default=".", help="directory holding the source tables")
+    ap.add_argument("--style", default=None,
+                    help="optional style JSON path; overrides figure.style and is hashed")
+    ap.add_argument("--ledger", default=None,
+                    help="optional ledger JSON to bind into the reproducibility fingerprint")
+    ap.add_argument("--asset", action="append", default=[],
+                    help="optional source image/asset path; repeat to hash each exact file")
     ap.add_argument("--out-prefix", required=True)
+    ap.add_argument("--strict-layout", action="store_true",
+                    help="exit 2 after writing outputs if delivery-blocking layout issues exist")
     args = ap.parse_args()
 
     with open(args.spec, encoding="utf-8") as fh:
         spec = json.load(fh)
+    ledger = None
+    if args.ledger:
+        with open(args.ledger, encoding="utf-8") as fh:
+            ledger = json.load(fh)
     figspec = spec.get("figure", {})
     panels = spec.get("panels") or [spec.get("panel", {})]
     if not panels or not panels[0]:
         raise SystemExit("ERROR: spec needs at least one panel")
 
-    style = load_style(figspec.get("style", "default"))
+    if args.style:
+        style_path = args.style
+        with open(style_path, encoding="utf-8") as fh:
+            style = json.load(fh)
+    else:
+        style_name = figspec.get("style", "default")
+        style = load_style(style_name)
+        style_path = os.path.join(STYLE_DIR, style_name + ".json")
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib import font_manager
 
     warnings = []
-    font = figspec.get("font", style.get("font", "Arial"))
+    requested_font = figspec.get("font", style.get("font", "Arial"))
+    font = requested_font
     available = {f.name for f in font_manager.fontManager.ttflist}
     if font not in available:
         fallback = "DejaVu Sans"
         warnings.append(f"font '{font}' not installed; fell back to '{fallback}' (recorded)")
         font = fallback
-    rc = {"font.family": font, "svg.fonttype": "none", "pdf.fonttype": 42}
+    rc = {"font.family": font, "svg.fonttype": "none",
+          "svg.hashsalt": "bohr-reproducibility-v1", "pdf.fonttype": 42}
     rc.update(style.get("rcparams", {}))
+    # CJK glyph support must be based on the actual labels and table content
+    texts = [json.dumps(spec, ensure_ascii=False)]
+    for panel in panels:
+        p = os.path.join(args.data_dir, panel.get("data", ""))
+        if os.path.exists(p):
+            with open(p, encoding="utf-8") as fh:
+                texts.append(fh.read())
+    configure_cjk_fonts("\n".join(texts), available, rc, warnings)
     matplotlib.rcParams.update(rc)
 
     n = len(panels)
@@ -321,11 +547,13 @@ def main():
     axes = axes[0]
 
     mapping = {"spec": args.spec, "panels": [], "warnings": warnings}
+    data_paths = []
     for ax, panel in zip(axes, panels):
         kind = panel.get("chart", "bar")
         data_path = os.path.join(args.data_dir, panel.get("data", ""))
         if not os.path.exists(data_path):
             raise SystemExit(f"ERROR: panel '{panel.get('label', '?')}' data file not found: {data_path}")
+        data_paths.append(data_path)
         rows = load_rows(data_path)
         if not rows:
             raise SystemExit(f"ERROR: panel '{panel.get('label', '?')}' data table is empty")
@@ -354,6 +582,12 @@ def main():
             ax.set_yscale("log")
         if panel.get("title"):
             ax.set_title(panel["title"], fontsize=9)
+        for label_name in ("x_label", "y_label", "title"):
+            label = panel.get(label_name, "")
+            if len(str(label)) > 40:
+                mapping["warnings"].append(
+                    f"text_overflow: panel {panel.get('label', '?')}.{label_name} "
+                    f"exceeds 40 characters; check exported clipping and shorten or wrap it")
         if kind != "heatmap" and (panel.get("series") or kind in ("bar", "grouped_bar")) and pm["series"]:
             ax.legend(frameon=False, fontsize=style.get("legend_fontsize", 7))
         if panel.get("n_note"):
@@ -369,19 +603,36 @@ def main():
 
     if figspec.get("title"):
         fig.suptitle(figspec["title"], fontsize=10)
+        if len(str(figspec["title"])) > 40:
+            warnings.append("text_overflow: figure.title exceeds 40 characters; "
+                            "check exported clipping and shorten or wrap it")
     fig.tight_layout()
+    check_text_canvas(fig, warnings)
 
     stem = args.out_prefix
     dpi = int(figspec.get("dpi", style.get("dpi", 600)))
-    fig.savefig(stem + ".svg")
+    # Omit wall-clock SVG metadata and fix Matplotlib's id salt for byte reproducibility.
+    fig.savefig(stem + ".svg", metadata={"Date": None})
     fig.savefig(stem + ".pdf")
     fig.savefig(stem + ".png", dpi=dpi)
     mapping["exports"] = {"svg": stem + ".svg", "pdf": stem + ".pdf",
                           "png": stem + ".png", "dpi": dpi, "font": font}
+    layout = {"size": list(size), "panel_count": n, "dpi": dpi}
+    renderer = {"name": "matplotlib", "version": matplotlib.__version__,
+                "version_source": "matplotlib.__version__"}
+    fp = build_fingerprint(spec, args.spec, style, style_path, ledger, args.ledger,
+                           data_paths, args.asset, requested_font, rc, layout,
+                           renderer, stem + ".fingerprint.json")
+    mapping["fingerprint"] = fp["fingerprint"]
+    mapping.update(delivery_fields(warnings))
     with open(stem + ".mapping.json", "w", encoding="utf-8") as fh:
         json.dump(mapping, fh, ensure_ascii=False, indent=2)
     for w in warnings:
         print(f"WARN: {w}", file=sys.stderr)
+    if args.strict_layout and mapping["delivery_errors"]:
+        print(f"DELIVERY_BLOCKED: {len(mapping['delivery_errors'])} layout error(s); "
+              f"see {stem}.mapping.json", file=sys.stderr)
+        raise SystemExit(2)
     print(f"OK: wrote {stem}.svg/.pdf/.png + mapping.json ({n} panel(s), legend from data only)")
 
 

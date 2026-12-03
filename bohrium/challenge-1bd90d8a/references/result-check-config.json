@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "reproducible": false,
+  "reports": [
+    {"name": "annotation", "file": "annotation_report.json", "summary": "status", "required": true,
+     "ok_status": ["ok", "ok_with_warnings"]},
+    {"name": "export", "file": "export_report.json", "summary": "export", "required": true,
+     "ok_status": ["ok", "ok_with_warnings"]}
+    ,{"name": "edit", "file": "edit_report.json", "summary": "validity", "required": false}
+  ]
+}

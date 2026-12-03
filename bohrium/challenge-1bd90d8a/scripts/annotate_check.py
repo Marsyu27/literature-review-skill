@@ -18,6 +18,8 @@ import shutil
 import subprocess
 import sys
 
+from delivery_policy import delivery_fields
+
 UNIT_RE = re.compile(r"[(\[（][^)\]）]{1,20}[)\]）]")
 
 
@@ -50,6 +52,8 @@ def main():
     ap.add_argument("--data-dir", default=".")
     ap.add_argument("--mapping", required=True)
     ap.add_argument("--report", required=True)
+    ap.add_argument("--strict-layout", action="store_true",
+                    help="exit 2 when delivery-blocking layout issues exist")
     args = ap.parse_args()
 
     with open(args.spec, encoding="utf-8") as fh:
@@ -187,16 +191,20 @@ def main():
               "status": ("fail" if any(c["status"] == "fail" for c in checks) else
                          "ok_with_warnings" if any(c["status"] == "warn" for c in checks) else "ok"),
               "checks": checks}
+    report.update(delivery_fields(checks))
     with open(args.report, "w", encoding="utf-8") as fh:
         json.dump(report, fh, ensure_ascii=False, indent=2)
     for c in checks:
         if c["status"] != "pass":
             print(f"{c['status'].upper()}: {c['name']}: {c['detail']}", file=sys.stderr)
-    print(json.dumps({"status": report["status"],
+    layout_blocked = args.strict_layout and bool(report["delivery_errors"])
+    print(json.dumps({"status": "layout_blocked" if layout_blocked else report["status"],
+                      "layout_status": report["layout_status"],
+                      "n_delivery_errors": len(report["delivery_errors"]),
                       "n_fail": sum(c["status"] == "fail" for c in checks),
                       "n_warn": sum(c["status"] == "warn" for c in checks)},
                      ensure_ascii=False))
-    sys.exit(2 if report["status"] == "fail" else 0)
+    sys.exit(2 if report["status"] == "fail" or layout_blocked else 0)
 
 
 if __name__ == "__main__":

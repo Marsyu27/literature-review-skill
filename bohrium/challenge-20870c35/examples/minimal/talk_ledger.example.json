@@ -79,20 +79,22 @@
      "data_claims": [
        {"text": "92 %", "source": {"file": "paper.mock.md", "page": 1, "quote": "removed 92 %"}},
        {"text": "60 min", "source": {"file": "paper.mock.md", "page": 1, "quote": "within 60 min"}},
-       {"text": "88 %", "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal"}}],
+       {"text": "88 %", "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal"}},
+       {"text": "3 cycles", "source": {"file": "paper.mock.md", "page": 5, "quote": "3 reuse cycles"}}],
      "takeaway": "路线成立（moderate：长周期稳定性未涉及，见 U1）",
      "notes": "收尾：回扣缺口——从\"转移\"到\"降解\"。强调：路线层面结论标 moderate，因为长周期稳定性未验证（U1）。备答：放大与长周期→下一步工作，如实说明。"},
     {"seq": 6, "role": "backup", "title": "补充：对照设置与循环数据细节",
      "bullets": [
        {"text": "空白对照：无催化剂、同光照，60 min 去除 12%", "level": 0,
-        "source": {"file": "paper.mock.md", "page": 4, "quote": "versus 12 % without catalyst"}},
+        "source": {"file": "paper.mock.md", "page": 4, "quote": "Removal reached 92 % at 60 min for ExampleCat versus 12 % without catalyst"}},
        {"text": "三次重复 SD < 3%", "level": 0,
         "source": {"file": "paper.mock.md", "page": 4, "quote": "three replicates, SD < 3 %"}},
-       {"text": "循环条件：3 次，保持 88%", "level": 0,
+       {"text": "循环条件：3 次循环，保持 88%", "level": 0,
         "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 % removal after 3 reuse cycles"}}],
      "data_claims": [
        {"text": "12 %", "source": {"file": "paper.mock.md", "page": 4, "quote": "versus 12 %"}},
        {"text": "60 min", "source": {"file": "paper.mock.md", "page": 4, "quote": "at 60 min"}},
+       {"text": "SD < 3 %", "source": {"file": "paper.mock.md", "page": 4, "quote": "SD < 3 %"}},
        {"text": "88 %", "source": {"file": "paper.mock.md", "page": 5, "quote": "kept 88 %"}},
        {"text": "3 cycles", "source": {"file": "paper.mock.md", "page": 5, "quote": "3 reuse cycles"}}],
      "notes": "仅在被追问对照充分性或循环稳定性细节时翻到此页（对应 Q1、Q4）。"}
@@ -102,7 +104,7 @@
      "question": "只有空白对照，对照是否充分？",
      "answer_points": [
        {"text": "空白对照同光照 60 min 仅去除 12%（paper.mock.md p.4）",
-        "source": {"file": "paper.mock.md", "page": 4, "quote": "versus 12 % without catalyst"}},
+        "source": {"file": "paper.mock.md", "page": 4, "quote": "Removal reached 92 % at 60 min for ExampleCat versus 12 % without catalyst"}},
        {"text": "三次重复 SD < 3%（paper.mock.md p.4）",
         "source": {"file": "paper.mock.md", "page": 4, "quote": "three replicates, SD < 3 %"}}],
      "backup_slide": 6},
@@ -116,7 +118,7 @@
      "question": "92% 这个数字怎么来的？",
      "answer_points": [
        {"text": "Fig. 1 动力学曲线 60 min 读数（paper.mock.md p.4），三次重复 SD < 3%",
-        "source": {"file": "paper.mock.md", "page": 4, "quote": "Removal reached 92 % at 60 min"}}],
+        "source": {"file": "paper.mock.md", "page": 4, "quote": "Removal reached 92 % at 60 min for ExampleCat versus 12 % without catalyst (Figure 1, three replicates, SD < 3 %)"}}],
      "backup_slide": null},
     {"id": "Q4", "category": "limitation",
      "question": "催化剂能重复使用多少次？长周期稳定性如何？",

@@ -1,152 +1,166 @@
 ---
 name: template-fit-studio
 description: >-
-  学术 PPT 模板与格式适配：先用纯标准库清点模板的母版/版式/占位符/主题色与主题字体
-  （继承关系可查），把论文内容按台账生成进模板并自动将角色色带映射到模板 accent 色、
-  继承模板字体（不把模板风格覆盖掉），版心在固定约束内排布（可解释的字号与间距阶梯、
-  溢出估算、不压到不可读字号），图表等比缩放防拉伸（拉伸即报错），整册批量一致性
-  （标题几何/页脚/页码/字号阶梯/主题色符合性）自动核验，LibreOffice 真实渲染逐页预览。
-  适用于论文+指定模板 → 可编辑 pptx+PDF 的完整流程与既有 deck 的模板重排；
-  不适用于模板设计本身、论文精读、数据可视化算法。
-  Use when the task is to fit a paper into a given PPT template: inspect master/layout/
-  placeholder inheritance, adapt theme colors and fonts instead of overriding them,
-  enforce layout constraints and a font-size ladder, keep figure aspect ratios, verify
-  batch consistency across the deck, and render real PDF/PNG previews.
+  学术 PPT 模板清点与安全适配：纯标准库检查母版、版式、主题色和主题字体；对单母版、
+  单主题、标准 16:9、含安全空白/非内容版式且关系完整的模板，保留真实母版/版式/主题生成 deck。
+  不做占位符级填充；多母版、多主题、非 16:9、断链、宏或外部依赖等情形失败关闭并交付 partial。
 ---
 
-# template-fit-studio：真实套用模板、整册一致可查的格式适配
+# template-fit-studio：模板清点、边界声明与可核验交付
 
-## 1. 用途与适用条件
+## 1. 适用范围与能力边界
 
-模板适配的失败不是"生成不出 PPT"，而是：原文粘进默认模板、母版版式并未真正继承；
-溢出靠压字号硬塞；图表被拉伸变形、图号与引用错位；只修好封面和前三页；
-导出后字体替换、图片丢失。本 Skill 把"模板是否被真实套用"做成**可核验**的链路：
-模板清点（继承关系可查）→ 主题自适应（色带映射模板 accent 色、继承模板字体）→
-版式约束（字号阶梯 + 溢出估算 + 等比缩放）→ **整册批量一致性自动核验** → 真实渲染逐页预览。
+本 Skill 可清点模板结构、生成无模板 scratch deck、检查现有 deck 的几何/字体/图片比例与模板关系，
+并通过 LibreOffice 生成真实 PDF/PNG 预览。
 
-**适用**：论文/材料 + 指定模板（或起始 deck）→ 可编辑 pptx + PDF；既有 deck 的模板重排。
-**不适用**：模板设计本身、论文精读、数据可视化算法、学术写作润色。
+**支持安全子集**：单母版、单主题、精确 12192000×6858000 EMU、存在 blank 或无内容占位符的
+非内容版式、presentation/master/layout/notesMaster/theme 关系完整，且无宏与外部依赖。
+满足时以 `template-safe-subset` 模式保留真实母版、版式、主题及依赖，每页引用选定模板版式；
+内容只用独立文本框与图片形状，**不进行或宣称占位符级填充**。超出子集即拒绝并交付 partial。
 
-运行环境假定：平台预装 scientific-python（Python 3）、pdf-text-tool、pdf-render-tool、
-office-renderer、font-discovery。全部脚本**仅依赖 Python 3 标准库**；
-LibreOffice 用于真实渲染；python-pptx 为可选增强（占位符级填充）。
+全部脚本仅依赖 Python 3 标准库；LibreOffice 与 Poppler 用于真实渲染和页数核验。
 
-## 2. 铁律（不可违反）
+## 2. 强制规则
 
-1. **模板优先**：母版、版式、主题色、主题字体必须真实继承（tpl_inspect/tpl_check 可查）；
-   角色色带等强调色映射到模板 accent 色，不引入模板外的新配色（off-theme 即列出）。
-2. **不压字号硬塞**：溢出用缩文案、拆页、移 backup 解决；字号只能取字号阶梯内的值
-   （tpl_check 核验），不得低于阶梯下限。
-3. **图表不变形**：一律等比缩放进容器；形状纵横比与图片纵横比偏差 >2% 即报错。
-4. **整册一致**：标题栏几何、页脚证据行、页码、字号阶梯在全部页面统一
-   （只修封面前几页 = 失败，tpl_check 逐页核验）。
-5. **论文即事实、诚实交付**：数字/单位/图号与源一致（页级证据映射）；
-   真 PPTX + 真实渲染预览；占位符缺失、字体缺失、图源失效、导出失败分别记录。
+1. **暂不支持即拒绝**：不自动映射复杂版式、不宣称 placeholder-faithful、不输出伪造成功产物。
+2. **论文即事实**：全部可见文本数字由 data_claims 覆盖；每项 `source.file/page/quote` 非空。
+3. **不压字号硬塞**：文本溢出通过缩文案、拆页或移 backup 解决；交付级布局问题禁止 completed。
+4. **图片等比缩放**：变形、来源缺失或失效均不得静默通过。
+5. **真实渲染**：PPTX/PDF/PNG 页数一致，预览必须来自本次生成；旧文件不得冒充产物。
+6. **编辑不变式**：未编辑页及其图元、来源、备注、关系和媒体的规范化哈希必须保持不变；
+   未声明变更与未知操作一律拒绝。
 
-## 3. 运行目录约定（Harbor 执行时）
+## 3. 路径约定
 
 | 路径 | 用途 |
 |-|-|
-| `/input/case.json`、`/input/task.md` | 案例输入与 output_contract，**先读**：模板文件、受众/时长/页数、格式要求 |
-| `/input/` 其余文件 | 论文 PDF、**模板/起始 deck PPTX**、数据表 |
-| `/skills/weekly-skill/` | 本 Skill（scripts/、styles/、references/、examples/） |
-| `/app/work/` | 中间件：template_map.json、ppt_ledger.json、assets/、各报告 |
-| `/app/output/` | 交付：deck.pptx、deck.pdf、逐页预览、tpl_report、provenance/changes、result.json |
+| `/input/case.json`、`/input/task.md` | 案例输入与 output_contract，先读 |
+| `/input/` 其他文件 | 论文、模板/起始 deck、数据与图片 |
+| `/skills/weekly-skill/` | scripts、styles、references、examples |
+| `/app/work/` | template_map、ppt_ledger、assets 与中间报告 |
+| `/app/output/` | 实际产物、报告、result.json、result_check.json |
 
-## 4. 标准工作流（八个阶段）
+## 4. 工作流
 
-### 阶段 0：读输入、定契约
-读 case.json；抽取论文全文与图表（pdfimages/pdf-render-tool，按 `fig2_p4.png` 命名）。
+### 阶段 0：读取契约并判断是否要求模板
 
-### 阶段 1：模板清点（继承关系可查）
+读取 case/task，识别模板是否必需。抽取论文文字与图片，建立 `/app/work/assets`。
+随后立即运行 `workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint"`，
+先保底，再做模板清点、构建与核验。
+
+### 阶段 1：模板清点
+
 ```bash
 python3 /skills/weekly-skill/scripts/tpl_inspect.py \
   --template /input/<模板>.pptx --report /app/work/template_map.json
 ```
-读出：母版/版式清单与类型、**每个版式的占位符**（类型/idx/几何）、主题色板与主题字体、
-页面尺寸。据此决定内容页走哪个版式、占位符缺失时的替代方案（references/template-mapping.md）。
-无模板时跳过，用 styles/ 预设。
 
-### 阶段 2：页级台账
-写 `ppt_ledger.json`（schema 见 references/spec-schema.md；每页主张、要点页码来源、
-图表、data_claims、讲稿备注），校验：
+报告母版、版式、占位符、主题色、主题字体与页面尺寸。清点不等于继承，也不证明可自动适配。
+
+### 阶段 2：建立并校验页级台账
+
 ```bash
 python3 /skills/weekly-skill/scripts/ppt_ledger.py validate \
-  --ledger /app/work/ppt_ledger.json --assets /app/work/assets --report /app/work/ledger_report.json
+  --ledger /app/work/ppt_ledger.json --assets /app/work/assets \
+  --report /app/work/ledger_report.json
 ```
 
-### 阶段 3：主题自适应生成
+`validate` 通过后**不要**再跑下面的修复步骤（省预算）。仅当它报出对应问题时按需执行，随后改用修复稿复验：
+
+```bash
+# 仅当报错为数字缺 source.file/page/quote 时
+python3 /skills/weekly-skill/scripts/ppt_ledger.py repair \
+  --ledger /app/work/ppt_ledger.json --assets /app/work/assets \
+  --repaired-ledger /app/work/ppt_ledger.repaired.json \
+  --report /app/work/numeric_repair_report.json
+# 仅当 bullets 超 6 条或单条过长时；案例给定页数上限必须传 --max-slides，
+# 工具保证绝不因插入 backup 页突破上限（放不下则保留原文并如实 unresolved）
+python3 /skills/weekly-skill/scripts/layout_repair.py \
+  --ledger /app/work/ppt_ledger.repaired.json \
+  --out /app/work/ppt_ledger.layout.json \
+  --report /app/work/layout_repair_report.json \
+  --max-slides <案例页数上限>
+```
+
+后续 `pptx_build.py`/`deck_check.py` 一律使用最终修复稿（如 `ppt_ledger.layout.json`）。
+
+全部可见文本数字必须匹配同页 data_claim 的数值、单位与引文；缺 source.file/page/quote 即 exit 2。
+
+### 阶段 3A：指定模板时安全适配或失败关闭
+
 ```bash
 python3 /skills/weekly-skill/scripts/pptx_build.py \
-  --ledger /app/work/ppt_ledger.json --style /skills/weekly-skill/styles/academic_light.json \
-  --assets /app/work/assets --out /app/output/deck.pptx \
-  --template /input/<模板>.pptx --report /app/output/build_report.json
+  --ledger /app/work/ppt_ledger.json --assets /app/work/assets \
+  --out /app/output/deck.pptx --template /input/<模板>.pptx \
+  --report /app/output/build_report.json
 ```
-模板模式：**读取模板主题色板，把角色色带映射到 accent1–6，继承模板主题字体**，
-保留模板母版/版式重打包（build_report.json 记录 theme_adaptation 明细）；
-占位符级填充在 python-pptx 可用时优先，否则主题级适配并记录降级。
-**编辑任务**：改台账重跑即复跑同一版式；changes.json 记录修改。
 
-### 阶段 4：批量一致性与模板符合性核验
+满足安全子集时生成 deck.pptx，build_report 记录 selected layout/master/theme、theme_adaptation、
+保留部件哈希和继承验证；随后必须运行 tpl_inspect/tpl_check 与真实渲染。
+不满足时返回具体 `unsupported_*`/exit 2，不生成 PPTX；result 只能 partial/failed 并写 limits。
+不得把文本框排布称为占位符级继承。
+
+### 阶段 3B：任务明确无模板时 scratch 构建
+
+```bash
+python3 /skills/weekly-skill/scripts/pptx_build.py \
+  --ledger /app/work/ppt_ledger.json \
+  --style /skills/weekly-skill/styles/academic_light.json \
+  --assets /app/work/assets --out /app/output/deck.pptx \
+  --strict-layout --report /app/output/build_report.json
+```
+
+每次构建写 `<out>.pptx.fingerprint.json`，覆盖 ledger、样式/布局、字体、源数据/图片、构建器和
+渲染器版本。PPTX ZIP 固定 1980-01-01 时间戳、条目字典序，同输入跨进程字节一致。
+
+### 阶段 4：现有 deck 的模板与一致性检查
+
 ```bash
 python3 /skills/weekly-skill/scripts/tpl_check.py \
   --pptx /app/output/deck.pptx --style /skills/weekly-skill/styles/academic_light.json \
-  --template /input/<模板>.pptx --report /app/output/tpl_report.json
+  --report /app/output/tpl_report.json --strict-layout
 ```
-核验：**版式继承**（每页引用的版式来自模板）、**主题色符合**（无模板外配色）、
-**整册一致**（标题栏几何统一、页脚全覆盖、页码连续）、**字号阶梯**、
-**图表纵横比**（拉伸即 fail）、**字体与模板主题一致**。
 
-### 阶段 5：渲染预览
+检查标题几何、页脚、页码、字号、图片比例、越界与重叠。若核验既有模板 deck，可额外传
+`--template`；该检查只报告证据，不证明构建器支持自动适配。
+
+### 阶段 5：真实渲染
+
 ```bash
 python3 /skills/weekly-skill/scripts/deck_check.py \
   --pptx /app/output/deck.pptx --ledger /app/work/ppt_ledger.json \
-  --out-prefix /app/output/deck --report /app/output/deck_report.json
+  --out-prefix /app/output/deck --report /app/output/deck_report.json --strict-layout
 ```
-结构校验 + LibreOffice 真实转 PDF + 逐页 PNG 预览 + 字体检查；
-无 LibreOffice 如实记录 render_failed。
 
-### 阶段 6：人工核版
-逐页看预览：溢出、崩版、字体替换、图注错配、主题是否真实套用。
+在全新临时目录渲染并原子发布；PPTX/PDF/PNG 页数一致且页码连续，默认全部页。
+转换失败或工具缺失为 render_failed，旧文件不计入本次产物。
 
-### 阶段 7：溯源与交付
-`provenance.json`（页级证据映射全表）+ `changes.json`（修改记录）+
-`result.json`（含 case_id 与 output_contract 全部字段；references/result-contract.md）。
+### 阶段 6：结果门禁
 
-## 5. 输入输出速查
+```bash
+python3 /skills/weekly-skill/scripts/result_check.py \
+  --case /input/case.json --result /app/output/result.json \
+  --work-dir /app/work --report /app/output/result_check.json
+```
 
-| 项 | 内容 |
+缺字段、错 case_id、失败报告冒充 completed、交付级布局问题、partial/failed 无 limits 均阻止交付。
+模板不支持时允许诚实的 partial，但不允许 completed。
+
+## 5. 异常处理
+
+| 情形 | 处置 |
 |-|-|
-| 输入 | case.json、task.md、论文 PDF、**模板/起始 deck**、数据表 |
-| 中间件 | template_map.json、ppt_ledger.json、assets/、ledger/build/tpl/deck 四份报告 |
-| 输出 | deck.pptx、deck.pdf、逐页预览、provenance.json、changes.json、result.json |
+| 安全子集模板 | template-safe-subset；验证真实版式引用、主题与依赖后交付 |
+| 多母版/多主题/非16:9/无安全版式/断链/宏/外部依赖 | 具体 unsupported_*，partial/failed；不自动适配 |
+| 无模板且允许 scratch | 使用 styles 预设并真实构建 |
+| 字体缺失/缺字 | 缺字为交付阻断；普通字体替换保留 warning |
+| 图片或来源失效 | 台账报错；不放占位图、不编造来源 |
+| 无 LibreOffice/Poppler | render_failed，保留真实 PPTX，不伪造 PDF/PNG |
+| 未编辑页图元或来源变化 | 编辑不变量报错，exit 2 |
 
-## 6. 异常处理
+## 6. 合成示例
 
-| 异常 | 处置 |
-|-|-|
-| 模板缺版式/占位符不足 | template_map 记录缺口；内容以文本框排布并记录降级（tpl_check 仍可核验主题与一致性） |
-| 起始 deck 需保留其内容 | template 模式保留母版/主题/媒体重建内容页；旧页处理方式写 changes.json |
-| 文本框溢出 | 构建器行数估算警告；缩文案/拆页/移 backup，**不压字号**（阶梯下限 9pt 页脚除外） |
-| 字体缺失 | font-discovery 查替代并记录；PPTX 保留模板字体声明；tpl_check 报告与模板字体差异 |
-| 图表源文件失效 | 台账校验报错；重新提取或登记 uncertainty，不放占位图 |
-| 矢量图与位图混排 | 位图按原图嵌入；矢量图由 pdf-render-tool 按页渲染后嵌入，记录来源页 |
-| 主题色板读取失败 | 保留 styles/ 预设并在 build_report 记录；tpl_check 以预设为基准核验 |
-| 无 LibreOffice / 导出失败 | 交付 PPTX + render_failed 报告；不伪造预览 |
+`examples/minimal/` 使用 `make_example_template.py` 现场生成合成模板，展示安全子集的真实继承、
+主题适配、确定性构建和渲染；另以多母版、4:3、断链等变异验证失败关闭。
 
-## 7. 最小调用示例
-
-`examples/minimal/`：**合成示例**（明确标注，非正式案例）：`make_example_template.py`
-现场生成一个带独特主题（酒红 accent + Georgia 字体）的合成模板 → 模板清点 →
-台账校验 → 主题自适应构建（色带自动变酒红）→ tpl_check 批量一致性核验 → 真实渲染预览。
-附完整命令序列与异常自测。
-
-## 8. 维护信息
-
-- 版本 1.0.0（2026-11，Playground 周赛提交版）。依赖：Python ≥3.8 标准库；
-  LibreOffice（office-renderer）用于真实渲染；python-pptx 为可选增强。
-- 复用：template-mapping 适配规范、layout-rules 字号与间距阶梯、tpl_inspect/tpl_check
-  检查脚本可直接复用到任意模板。
-- 已知边界：stdlib 构建器对任意模板做**主题级**适配（母版/主题/版式继承 + 色带映射），
-  占位符级逐一填充需 python-pptx；多母版模板取第一个主题，复杂版式族在 template_map
-  中如实列出由 Agent 选择。
+版本 2.1.0（2026-12）：恢复经核验的安全模板子集；不进行占位符级填充，超范围 fail closed。

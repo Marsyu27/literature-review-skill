@@ -61,8 +61,8 @@ python3 $SKILL/scripts/deck_edit.py diff \
 
 ## 异常自测（可选）
 
-- 在 rewrite 的新要点里引入未登记的新数字（如 "85%"）→ deck_edit 警告"出现新数字"。
-- rewrite 删掉原文数字（如把 "92%" 改没）→ 警告"numbers dropped"。
-- rewrite 把术语 ExampleCat 改成别的名字 → 警告 glossary 术语消失。
+- 在 rewrite 的新要点里引入未登记的新数字（如 "85%"）→ deck_edit 报错并以 2 退出。
+- rewrite 删掉原文数字（如把 "92%" 改没）→ 报错并以 2 退出；显式 drop 整页是唯一例外的数字删除方式。
+- rewrite 把术语 ExampleCat 改成别的名字 → glossary 校验报错并以 2 退出。
 - drop 不存在的页码 → 报错退出；编辑后页序自动重排保持连续。
 - 用 v1 ledger 重跑构建 → 得到与 deck.v1 完全一致的 deck（回退演示）。

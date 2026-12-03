@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "reproducible": false,
+  "reports": [
+    {"name": "ledger", "file": "ledger_report.json", "summary": "validity", "required": true},
+    {"name": "export", "file": "export_report.json", "summary": "export", "required": true,
+     "ok_status": ["ok", "ok_with_warnings"]}
+    ,{"name": "edit", "file": "edit_report.json", "summary": "validity", "required": false}
+  ]
+}

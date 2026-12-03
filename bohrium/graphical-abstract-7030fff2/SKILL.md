@@ -56,6 +56,7 @@ office-renderer、font-discovery。脚本仅依赖 Python 3 标准库；渲染�
 ### 阶段 0：读输入、定契约
 读 `/input/case.json`：记录 `case_id`、output_contract 全部字段、目标画布/导出参数。
 用 pdf-text-tool 抽取材料。**先交最小完整链路（四角色面板 + 一个数据编码 + 导出），再迭代**。
+立即用 `workflow_checkpoint.py --stage minimal` 建立 partial 脚手架；后续 GA 源文件、报告和预览生成后逐个 `--file` 追加。
 
 ### 阶段 1：storyline 台账 + 校验
 ```bash
@@ -72,18 +73,22 @@ python3 /skills/weekly-skill/scripts/ga_ledger.py validate \
 `on_figure` 要点数 ≤3/面板（超出警告——单页承载力）。
 
 ### 阶段 2：版式选择
-从 `layouts/` 选模板（`flow_1x4` 横向四联 / `grid_2x2` 田字格；规范见 references/layout-templates.md）：
+从 `layouts/` 三套模板择优：`flow_1x4` 横向四联、`grid_2x2` 田字格、`radial_focus` 结果中央聚焦
+（规范见 references/layout-templates.md）：
 阅读顺序由面板 seq 与流向箭头固定；字号层级 title > 面板标题 > 正文 > 图注；视觉焦点放结果面板。
 
 ### 阶段 3：生成可编辑 SVG
 ```bash
 python3 /skills/weekly-skill/scripts/ga_build.py \
   --spec /app/work/ga_spec.json --layout /skills/weekly-skill/layouts/flow_1x4.json \
-  --out /app/output/ga_editable.svg --warnings-out /app/work/svg_warnings.json
+  --out /app/output/ga_editable.svg --warnings-out /app/work/svg_warnings.json \
+  --strict-layout
+# 若 strict 只剩节点/图例越界、边穿无关节点或标签碰撞，重跑时加 --auto-fix 再复核
 ```
 输出指纹（spec sha256）用于复现性比对。特性：角色色带面板头、阅读顺序徽标与面板间流向箭头、
 面板内迷你条形图（长度通道，含单位）、色阶样例（颜色通道）、交互箭头（activate/inhibit/flow）、
-文字溢出与最小字号检查、角色色灰度可区分性警告。
+文字溢出与最小字号检查、角色色灰度可区分性警告。`--auto-fix` 只移动节点/图例、绕行边或避开标签碰撞，
+并在 warnings JSON 记录 before/after；模板槽位、图表与所有科学内容不变，不可修复项仍阻断交付。
 
 ### 阶段 4：台账×图稿交叉校验
 ```bash
@@ -91,7 +96,8 @@ python3 /skills/weekly-skill/scripts/ga_ledger.py validate \
   --ledger /app/work/ga_ledger.json --spec /app/work/ga_spec.json \
   --report /app/output/ledger_report.json
 ```
-核对：图稿元素 source_id 全部可回溯；on_figure 要点都有去向；图中无台账无据的实体/数值。
+核对：图稿元素 source_id 全部可回溯；**边 kind/端点、节点 name/别名、key_point_texts 与图表
+数值/单位均与台账逐项一致**，违反即 exit 2；on_figure 要点都有去向；图中无台账无据的实体/数值。
 
 ### 阶段 5：导出合规与真实预览
 ```bash
@@ -102,13 +108,26 @@ pdftoppm -png -r 150 -singlefile /app/output/ga.pdf /app/output/preview_ga
 ```
 检查项见 references/export-compliance.md。渲染器探测链 rsvg-convert → inkscape → cairosvg →
 LibreOffice → pdftoppm；全部不可用时如实记录 export_failed 并保留 SVG，**不伪造导出件或预览**。
+导出先写临时目录并原子发布；仅接受本次非空产物，核验 magic、PNG 像素/DPI 与 PDF 字体嵌入。
 
 ### 阶段 6：溯源与变更记录
 `provenance.json`：面板/要点/图元/数值 → 材料定位；编辑任务另写 `changes.json`。
 
+### 编辑任务的未编辑部件不变式
+
+按 `references/edit-operations.md` 提供 base/edited spec 与显式 ops，运行 `scripts/edit_check.py`。
+除声明目标外，所有对象的文本、几何、样式、source_id、来源、数据引用和未知字段哈希必须不变；
+提供前后 SVG 时逐 XML 图元核验。未声明修改、增删或不支持操作 exit 2；edit_report 失败不得标 completed。
+
 ### 阶段 7：交付 result.json
 含 `case_id` 与 output_contract **全部原始字段**；模板见 references/result-contract.md；
 `checks` 增加 `fingerprint`（两次运行一致性的证据）。
+交付前必须运行 `python3 /skills/weekly-skill/scripts/result_check.py --case /input/case.json --result /app/output/result.json --work-dir /app/work --report /app/output/result_check.json`，
+非零退出码阻止交付；报告族由 `references/result-check-config.json` 配置为 ledger/export。
+构建与导出支持 `--strict-layout`；越界、缺字形、文本裁切、图例不一致和重叠进入 delivery_errors，
+严格模式 exit 2，result_check 始终禁止其标 completed；普通美学建议仍为 warning。
+SVG ID 使用稳定 sha256；构建指纹覆盖 spec/ledger、样式/布局、字体、数据/图片原始字节、构建器和
+渲染器版本，导出报告另记录实际渲染器版本与交付指纹。
 
 ## 5. 输入输出速查
 
