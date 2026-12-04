@@ -56,7 +56,8 @@ office-renderer、font-discovery。核心构建器**仅依赖 Python 3 标准库
 读 `/input/case.json`：记录 `case_id`、output_contract 全部字段、受众/时长/页数上限、
 是否给定模板或起始 deck。用 pdf-text-tool 抽全文；用 pdfimages/pdf-render-tool 提取论文图表
 （PNG 存入 /app/work/assets/，记录每张图来自哪一页哪个编号）。**先交最小完整 deck，再迭代**。
-立即用 `workflow_checkpoint.py --stage minimal` 建立 partial 脚手架；首版 deck、报告和预览生成后逐个 `--file` 追加。
+立即运行 `workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint"` 建立 partial 脚手架；
+中间不重复调用，主产物、报告和预览齐备后在交付阶段统一登记一次。
 
 ### 阶段 1：主线骨架与页级台账
 按 references/deck-structure.md 从论文提取主线（问题→方法→证据→结论→限制），
@@ -135,8 +136,13 @@ PPTX 页数、PDF 页数、预览 PNG 数必须一致且页码连续，默认渲
 
 ### 阶段 7：交付 result.json
 含 `case_id` 与 output_contract **全部原始字段**；模板见 references/result-contract.md。
-交付前必须运行 `python3 /skills/weekly-skill/scripts/result_check.py --case /input/case.json --result /app/output/result.json --work-dir /app/work --report /app/output/result_check.json`，
-非零退出码阻止交付；报告族配置为 ledger/build/deck（references/result-check-config.json）。
+主产物完成后统一登记一次：
+`python3 /skills/weekly-skill/scripts/workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage enhanced --report /app/work/checkpoint_registered.json`。
+`enhanced` 自动登记 output 下实际产物；work 中额外交付文件在同一命令以 `--file` 补充。
+最后只运行 `python3 /skills/weekly-skill/scripts/make_result.py --case /input/case.json --output-dir /app/output --work-dir /app/work --status completed --source paper.pdf`。
+该命令继承登记内容、派生 `checks` 并自动运行一次 `result_check.py`，非零退出码阻止交付，无需再单独调用门禁。
+语义字段用 `--set FIELD=JSON` 补充，证据不足时改 `partial --limits "..."`；报告族配置为 ledger/build/deck（references/result-check-config.json）。
+缺失摘要字段不阻断，声明与真实报告矛盾仍阻断。
 构建与 deck 检查支持 `--strict-layout`；越界、缺字形、文本裁切、图例不一致和重叠进入 delivery_errors，
 严格模式 exit 2，result_check 始终禁止其标 completed；普通美学建议仍为 warning。
 构建写 `<out>.pptx.fingerprint.json`，覆盖 ledger、样式/布局、字体、源数据/图片、模板原始字节、

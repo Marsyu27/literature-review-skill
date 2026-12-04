@@ -33,20 +33,29 @@
 }
 ```
 
-### `checks` 字段必须与校验器逐一对应
+### 三次交付调用
 
-`result_check.py` 按 `references/result-check-config.json` 的报告族，将 `checks.<name>` 与
-**真实报告文件**逐字段比对，缺字段或值不符即 exit 2 阻断交付。本题两族都必填：
+不要手工转录 `status/n_errors/n_warnings/renderer`。开始时只建立一次脚手架；主产物完成后统一登记；最后组装并终检：
 
-| `checks.<name>` | 必填键 | 来源 |
-|-|-|-|
-| `annotation` | `status`, `n_errors`, `n_warnings` | `annotation_report.json` 的 `status` 与 `checks[]` 中 fail/warn 计数 |
-| `export` | `status`, `n_errors`, `n_warnings`, `renderer` | `export_report.json` 的 `status`、`checks[]` 计数、`export.renderer` |
+```bash
+python3 /skills/weekly-skill/scripts/workflow_checkpoint.py \
+  --case /input/case.json --work-dir /app/work --output-dir /app/output \
+  --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint"
+# 主产物、报告和预览完成后
+python3 /skills/weekly-skill/scripts/workflow_checkpoint.py \
+  --case /input/case.json --work-dir /app/work --output-dir /app/output \
+  --stage enhanced --report /app/work/checkpoint_registered.json
+python3 /skills/weekly-skill/scripts/make_result.py \
+  --case /input/case.json --output-dir /app/output --work-dir /app/work \
+  --status completed --source table1.csv
+```
 
-注意：`renderer` 在 `export_report.json` 里位于嵌套的 `export` 对象（`e["export"]["renderer"]`），
-不是顶层；`n_errors/n_warnings` 需按 `checks[]` 里 `status=="fail"`/`"warn"` 计数，不是 `n_fail/n_warn`。
-照上表取值填入即可通过；**不要臆造字段名**。`status` 只能是报告真实值（`ok`/`ok_with_warnings` 等），
-否则 completed 会被判为与报告矛盾而阻断。
+`enhanced` 自动登记 `/app/output` 下实际产物；work 中额外交付文件在同一登记命令以 `--file` 补充。
+最后一次调用自动继承登记的 result.json 与语义字段，从真实报告派生 checks，并运行一次独立 `result_check.py`，
+无需再单独调用门禁；其他契约字段用 `--set FIELD=JSON` 填写。真实报告优先取 `/app/work` 的最终版本。
+
+缺失摘要键或整个 `checks.<name>` 不构成阻断；声明值与真实报告矛盾、必需报告缺失或失败仍 exit 2。
+证据不足时改用 `partial/failed` 并通过 `--limits` 写明缺口。
 
 ## 状态判定
 

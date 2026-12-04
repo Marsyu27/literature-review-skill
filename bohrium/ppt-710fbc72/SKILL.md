@@ -51,8 +51,8 @@ layout/notesMaster/theme 关系完整，且无宏与外部依赖。满足时以 
 ### 阶段 0：读取契约并判断是否要求模板
 
 读取 case/task，识别模板是否必需。抽取论文文字与图片，建立 `/app/work/assets`。
-随后立即运行 `workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint"`，
-先保底，再做模板清点、构建与核验。
+随后立即运行 `workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint"`。
+中间不重复调用；主产物、报告和预览齐备后在交付阶段统一登记一次。
 
 ### 阶段 1：模板清点
 
@@ -142,15 +142,23 @@ python3 /skills/weekly-skill/scripts/deck_check.py \
 在全新临时目录渲染并原子发布；PPTX/PDF/PNG 页数一致且页码连续，默认全部页。
 转换失败或工具缺失为 render_failed，旧文件不计入本次产物。
 
-### 阶段 6：结果门禁
+### 阶段 6：结果组装与门禁
 
 ```bash
-python3 /skills/weekly-skill/scripts/result_check.py \
-  --case /input/case.json --result /app/output/result.json \
-  --work-dir /app/work --report /app/output/result_check.json
+# 主产物完成后统一登记一次；enhanced 自动登记 output 下实际产物
+python3 /skills/weekly-skill/scripts/workflow_checkpoint.py \
+  --case /input/case.json --work-dir /app/work --output-dir /app/output \
+  --stage enhanced --report /app/work/checkpoint_registered.json
+# work 中额外交付文件在同一登记命令以 --file 补充
+# 最后一次命令完成组装和独立 result_check，不再单独运行门禁
+python3 /skills/weekly-skill/scripts/make_result.py \
+  --case /input/case.json --output-dir /app/output --work-dir /app/work \
+  --status completed --source paper.pdf
+# 语义字段用 --set FIELD=JSON；证据不足改 partial --limits "..."
 ```
 
-缺字段、错 case_id、失败报告冒充 completed、交付级布局问题、partial/failed 无 limits 均阻止交付。
+output_contract 缺字段、错 case_id、失败报告冒充 completed、交付级布局问题、partial/failed 无 limits 均阻止交付。
+`checks` 缺摘要字段或条目会从真实报告派生，不再阻断；声明值与报告矛盾仍阻断。
 模板不支持时允许诚实的 partial，但不允许 completed。
 
 ## 5. 异常处理

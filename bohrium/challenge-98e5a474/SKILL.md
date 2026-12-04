@@ -57,8 +57,9 @@ Python 3 标准库与 matplotlib，渲染器在运行时自动探测（见第 6 
    目标导出格式/尺寸/分辨率、编辑对象（若是编辑任务）。
 2. 读 `task.md` 与材料清单；用 pdf-text-tool 抽取论文文本，用 pdf-render-tool 查看原图版式。
 3. 在 `/app/work/` 建工作目录。**先保存一份能跑通的最小交付，再迭代改进**（运行预算有限）。
-   立即建立诚实 partial 脚手架，后续每完成一个阶段用 `--file` 追加主产物：
+   开始时仅建立一次诚实 partial 脚手架，中间不按阶段重复登记：
    `python3 /skills/weekly-skill/scripts/workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint; enhancement in progress"`。
+   主产物、报告和预览齐备后在交付阶段统一登记一次。
 
 ### 阶段 1：实体-关系-数据抽取（台账）
 用脚本初始化并校验台账（schema 见 `references/figure-spec-schema.md`）：
@@ -148,7 +149,7 @@ python3 /skills/weekly-skill/scripts/ledger.py validate \
 ```
 
 `spec_report.json` 存在 `errors`（exit 2）时**禁止导出与交付**，先修 spec 或台账；
-该报告将在阶段 7 原样写入 `result.json` 的 `checks.spec`。
+阶段 7 由 `make_result.py` 从该报告派生 `checks.spec` 摘要；报告本体仍完整保留交付。
 
 ```bash
 python3 /skills/weekly-skill/scripts/export_check.py \
@@ -187,22 +188,30 @@ LibreOffice(office-renderer)` 顺序探测；PDF→PNG 用 pdf-render-tool（pdf
 - `sources`：材料清单与版本（文件名、页码范围）；
 - `uncertainty`：未决问题与置信度；
 - `checks`：台账校验、**spec 交叉校验（`spec_report.json` 原样摘要）**、导出检查的通过/警告摘要，
-  以及 **`reproducible`**（每个图稿/图表的指纹、spec/data 哈希、构建器版本与指纹文件路径）；
-  三段报告缺一不可，`spec` 段必须含 `valid`、`errors`、`warnings` 与 `vocabulary` 字段。
-  `result_check.py` 会核对 `reproducible` 中声明的指纹与实际 `.fingerprint.json` 一致。
+  以及 **`reproducible`**（每个图稿/图表的指纹、spec/data 哈希、构建器版本与指纹文件路径）。
+  三段真实报告缺一不可，`spec_report.json` 本体须含 `valid`、`errors`、`warnings` 与 `vocabulary`；
+  `result.json.checks` 不再手工转录，统一由 `scripts/make_result.py` 从真实报告与指纹文件派生。
+  `result_check.py` 会核对已声明值及 `reproducible` 指纹与真实文件一致。
 
-**写完 result.json 后必须通过交付门禁**（非零退出码即阻止交付）：
+**主产物完成后统一登记一次，最后运行一次合并终检**（非零退出码即阻止交付）：
 
 ```bash
-python3 /skills/weekly-skill/scripts/result_check.py \
-  --case /input/case.json --result /app/output/result.json \
-  --work-dir /app/work --report /app/output/result_check.json
+python3 /skills/weekly-skill/scripts/workflow_checkpoint.py \
+  --case /input/case.json --work-dir /app/work --output-dir /app/output \
+  --stage enhanced --report /app/work/checkpoint_registered.json
+# enhanced 自动登记 output 下实际产物；work 中额外文件在同一命令以 --file 补充
+python3 /skills/weekly-skill/scripts/make_result.py \
+  --case /input/case.json --output-dir /app/output --work-dir /app/work \
+  --status completed --source paper.pdf
+# 自动继承登记内容、派生 checks，并运行一次 result_check.py；无需再单独调用门禁
+# 其他 output_contract 语义字段用 --set FIELD=JSON 填写
 ```
 
 `result_check.py` 为九题共用的配置驱动实现；本题报告族由 `references/result-check-config.json`
 定义为 ledger/spec/export 并要求 reproducible。它核验：案例 `output_contract` 必需字段齐全、`case_id` 一致、`files`
-声明的每个文件真实存在、`status`/`checks` 与实际 ledger/spec/export 报告一致
+声明的每个文件真实存在、`completed` 直接依据实际 ledger/spec/export 报告判定
 （以工作目录中的最终报告为准，输出副本不一致即报错）、`partial/failed` 必须有 `limits`。
+`checks` 缺字段或缺条目会从真实报告派生，不再阻断；已声明值与报告矛盾仍阻断。
 门禁未通过时修正 result.json 或补齐产物后重跑，不得绕过。
 构建器与检查器均支持 `--strict-layout`：越界、缺字形、文本裁切、图例与图面不一致、元素重叠
 写入 `delivery_errors` 并在严格模式提前 exit 2；result_check **始终**禁止这些问题标 completed，

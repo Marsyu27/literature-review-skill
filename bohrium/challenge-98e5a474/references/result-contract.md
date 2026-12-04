@@ -56,6 +56,24 @@
 }
 ```
 
+## 三次交付调用
+
+开始时用 `workflow_checkpoint.py --stage minimal` 建立一次 partial 脚手架。主产物完成后统一登记，再组装并终检：
+
+```bash
+python3 /skills/weekly-skill/scripts/workflow_checkpoint.py \
+  --case /input/case.json --work-dir /app/work --output-dir /app/output \
+  --stage enhanced --report /app/work/checkpoint_registered.json
+python3 /skills/weekly-skill/scripts/make_result.py \
+  --case /input/case.json --output-dir /app/output --work-dir /app/work \
+  --status completed --source paper.pdf
+```
+
+`enhanced` 自动登记 output 下实际产物；work 中额外交付文件在同一登记命令以 `--file` 补充。
+最后一次调用自动继承登记内容与语义字段、派生 checks 和 `checks.reproducible`，并运行一次 `result_check.py`，
+无需再单独调用门禁。其他契约字段用 `--set FIELD=JSON`。缺失摘要键不阻断；声明矛盾、必需报告缺失或失败仍 exit 2。
+证据不足时改 `partial/failed` 并填写 `--limits`。
+
 ## 状态判定
 
 | status | 条件 |
@@ -72,7 +90,7 @@
 
 ## 交付门禁（v1.4）
 
-写完 result.json 后必须运行：
+最后一次 `make_result.py` 已自动运行以下门禁；只有使用 `--assemble-only` 或单独调试校验器时才需手工运行：
 
 ```bash
 python3 /skills/weekly-skill/scripts/result_check.py \
@@ -89,8 +107,9 @@ python3 /skills/weekly-skill/scripts/result_check.py \
   `status/renderer`（renderer 兼容顶层与 `export.renderer` 嵌套写法）。
 - 退出码：0 可交付（允许警告）；2 契约违规，阻止交付；1 校验器自身运行失败。
 - 通用化：九题共用同一份 `scripts/result_check.py`，各题 `references/result-check-config.json`
-  声明自己的报告族、摘要类型、是否必需与可接受状态。缺字段、错 case_id、文件不存在、
-  实际报告失败却标 completed、partial/failed 无 limits 均非零退出。
+  声明自己的报告族、摘要类型、是否必需与可接受状态。output_contract 缺字段、错 case_id、文件不存在、
+  实际报告失败却标 completed、partial/failed 无 limits 均非零退出；`checks` 缺摘要字段或条目不再阻断，
+  由真实报告派生，但声明值矛盾仍阻断。
 - 交付级布局策略：越界、缺字形、文本裁切、图例与图面不一致、元素重叠在构建报告中的
   `delivery_errors` 登记；result_check **始终**检查这些条目及旧版 warnings/checks，存在即禁止
   `completed`，不要求新增 result.json 字段。诚实 `partial/failed + limits` 可通过；

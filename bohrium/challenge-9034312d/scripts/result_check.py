@@ -22,7 +22,9 @@ summary types:
 Checks performed:
   * required fields from case output_contract are present; case_id agrees;
   * every path declared under result["files"] exists;
-  * checks summaries agree with actual reports; a completed delivery cannot contain
+  * any declared checks values must agree with actual reports; missing summary keys
+    are derived from the actual report and are not transcription errors. A completed
+    delivery is judged directly from the actual reports and cannot contain
     failed/invalid reports; partial/failed need a non-empty limits explanation;
   * optional reproducible fingerprints match their real .fingerprint.json files;
   * with --strict-layout, actual reports are also subject to the delivery-level
@@ -133,15 +135,52 @@ def report_summary(spec, report):
 
 
 def check_report_consistency(name, claimed, actual, expected, errors):
+    """Reject contradictions, not incomplete transcription of the actual report.
+
+    ``expected`` is computed from the authoritative report.  Omitting a summary
+    key (or the whole checks.<name> entry) cannot make a true report false, so it
+    is not a delivery error.  A supplied value that disagrees with the report is
+    an integrity violation and remains blocking.
+    """
     if not isinstance(claimed, dict):
-        errors.append(f"checks.{name} must be an object summarizing the actual report")
+        errors.append(f"checks.{name} must be an object when present")
         return
     for key, val in expected.items():
-        if key not in claimed:
-            errors.append(f"checks.{name} missing '{key}' (actual report has {val!r})")
-        elif claimed[key] != val:
+        if key in claimed and claimed[key] != val:
             errors.append(f"checks.{name}.{key}={claimed[key]!r} contradicts actual "
                           f"report value {val!r}")
+
+
+def summarize_reports(config, report_dirs, claimed_checks=None):
+    """Derive checks from real configured reports, preferring the final work copy.
+
+    Returns ``(checks, reports_used, errors)``.  Missing optional reports are
+    omitted; callers decide whether a required missing report is compatible with
+    the requested status.  This is the single summary implementation used by both
+    result_check.py and make_result.py, so their field names cannot drift apart.
+    """
+    checks, reports_used, errors = {}, {}, []
+    claimed_checks = claimed_checks if isinstance(claimed_checks, dict) else {}
+    for spec in config["reports"]:
+        name = spec["name"]
+        claimed = claimed_checks.get(name)
+        explicit = claimed.get("report_file") if isinstance(claimed, dict) else None
+        path = None
+        for candidate in (explicit, spec["file"]):
+            if candidate:
+                path = resolve_existing(candidate, report_dirs)
+                if path:
+                    break
+        if not path:
+            continue
+        try:
+            actual = load_json(path)
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"cannot read actual {name} report {path}: {exc}")
+            continue
+        checks[name] = report_summary(spec, actual)
+        reports_used[name] = path
+    return checks, reports_used, errors
 
 
 def report_allows_completed(spec, actual):
@@ -172,6 +211,8 @@ def classify_layout_issue(entry):
 
     This deliberately classifies report content, not the configured summary family.
     Passing checks are filtered by the caller; entries in warnings are active issues.
+    Length-only diagnostics (long_labels/label_length) remain advisory because they
+    do not establish clipping or overflow.
     """
     normalized = re.sub(r"[\s-]+", "_", issue_text(entry).lower())
     if re.search(r"cjk_font_missing|missing_cjk_font|no_cjk_font|missing_glyphs?|"
@@ -185,9 +226,12 @@ def classify_layout_issue(entry):
         return "out_of_bounds"
     text = r"(?:text|label|caption|title|bullet|content)"
     damage = r"(?:clip(?:ped|ping)?|overflow(?:ing)?|truncat(?:ed|ion)?)"
-    if re.search(text + r"_[a-z0-9_]*" + damage, normalized) or re.search(
+    length_only = bool(re.search(r"long_labels|label_length", normalized)) and not re.search(
+        r"text_clipping|text_overflow|label_clipp|label_overflow|content_height_exceeds|"
+        r"needs_~?\d+_lines", normalized)
+    if not length_only and (re.search(text + r"_[a-z0-9_]*" + damage, normalized) or re.search(
             damage + r"_[a-z0-9_]*" + text, normalized) or re.search(
-            r"content_height_exceeds|needs_~?\d+_lines|long_labels|label_length", normalized):
+            r"content_height_exceeds|needs_~?\d+_lines", normalized)):
         return "text_clipping_overflow"
     if re.search(r"legend_missing|missing_legend|legend_entries?_absent|"
                  r"legend_(?:series_)?mismatch", normalized):
@@ -268,6 +312,7 @@ def run_self_test():
         ("out_of_bounds", "node extends outside the canvas"),
         ("missing_glyph", "cjk_font_missing: Chinese labels may render as boxes"),
         ("text_clipping_overflow", "text_overflow: caption exceeds its frame"),
+        ("text_clipping_overflow", "label_clipped: measured glyph bounds exceed clip rectangle"),
         ("legend_missing", "legend_missing: used series absent from legend"),
         ("legend_redundant", "legend_redundant: unused swatch in legend"),
         ("overlap", "node bounding boxes overlap"),
@@ -284,6 +329,16 @@ def run_self_test():
             "legacy", {"checks": [check]}, "legacy.json")
         expect(any(i["category"] == category for i in check_issues),
                f"legacy checks bypassed {category}")
+    for sample in (
+            "long_labels: axis title exceeds 40 characters",
+            "long_labels: figure.title exceeds 40 characters; check exported clipping and wrap it",
+            {"name": "label_length", "status": "warn",
+             "detail": "long labels: ['panel.x_label']; length-only heuristic"}):
+        expect(classify_layout_issue(sample) is None,
+               f"length-only diagnostic was treated as clipping: {sample}")
+        expect(not collect_delivery_layout_issues(
+            "legacy", {"warnings": [sample]}, "legacy.json"),
+            f"length-only diagnostic became a delivery blocker: {sample}")
     expect(not collect_delivery_layout_issues(
         "legacy", {"checks": [{"name": "overlap", "status": "pass"}]}, "legacy.json"),
         "a passing overlap check was treated as an active issue")
@@ -300,9 +355,36 @@ def run_self_test():
 
     cases = [
         {"name": "completed_blocked", "status": "completed", "limits": "", "expected": 2,
+         "layout_block": True,
          "report": {"status": "ok", "checks": [], "warnings": [],
                     "delivery_errors": [{"code": "render_delivery",
                                          "detail": "unresolved output delivery error"}]}},
+        {"name": "completed_missing_summary_allowed", "status": "completed", "limits": "",
+         "expected": 0, "checks": {"layout": {"status": "ok"}},
+         "report": {"status": "ok", "checks": [{"name": "a", "status": "warn"}],
+                    "warnings": [], "delivery_errors": []}},
+        {"name": "completed_absent_checks_allowed", "status": "completed", "limits": "",
+         "expected": 0, "checks": {},
+         "report": {"status": "ok_with_warnings", "checks": [], "warnings": [],
+                    "delivery_errors": []}},
+        {"name": "long_label_completed_allowed", "status": "completed", "limits": "",
+         "expected": 0, "checks": {},
+         "report": {"status": "ok_with_warnings",
+                    "checks": [{"name": "label_length", "status": "warn",
+                                "detail": "long labels: ['panel.x_label']"}],
+                    "warnings": ["long_labels: axis title exceeds 40 characters"],
+                    "delivery_errors": []}},
+        {"name": "completed_summary_mismatch_blocked", "status": "completed", "limits": "",
+         "expected": 2, "checks": {"layout": {"status": "ok", "n_errors": 1}},
+         "report": {"status": "ok", "checks": [], "warnings": [], "delivery_errors": []}},
+        {"name": "completed_failed_actual_blocked", "status": "completed", "limits": "",
+         "expected": 2, "checks": {},
+         "report": {"status": "failed", "checks": [], "warnings": [], "delivery_errors": []}},
+        {"name": "partial_absent_checks_allowed", "status": "partial",
+         "limits": "Only the synthetic partial artifact is available.", "expected": 0,
+         "checks": {},
+         "report": {"status": "ok_with_warnings", "checks": [], "warnings": [],
+                    "delivery_errors": []}},
         {"name": "partial_with_limits_allowed", "status": "partial",
          "limits": "Renderer could not resolve CJK font and label collisions.", "expected": 0,
          "report": {"status": "ok_with_warnings",
@@ -334,7 +416,8 @@ def run_self_test():
             result = {"case_id": "synthetic", "status": case["status"],
                       "limits": case["limits"],
                       "files": {"report": "layout_report.json"},
-                      "checks": {"layout": report_summary(spec, report)}}
+                      "checks": (case["checks"] if "checks" in case else
+                                 {"layout": report_summary(spec, report)})}
             case_doc = {"case_id": "synthetic",
                         "output_contract": {"required": [
                             "case_id", "status", "limits", "files", "checks"]}}
@@ -354,7 +437,7 @@ def run_self_test():
             expect(proc.returncode == case["expected"],
                    f"{case['name']}: exit {proc.returncode}, expected {case['expected']}; "
                    f"stdout={proc.stdout.strip()}; stderr={proc.stderr.strip()}")
-            if case["status"] == "completed" and case["expected"] == 2:
+            if case.get("layout_block"):
                 without_flag = subprocess.run([
                     sys.executable, script, "--config", paths["config"],
                     "--case", paths["case"], "--result", paths["result"],
@@ -371,10 +454,25 @@ def run_self_test():
                    f"{case['name']}: delivery_policy summary missing")
             expect(policy.get("reports_inspected") == ["layout"],
                    f"{case['name']}: actual configured report was not inspected")
-            if case["status"] == "completed" and case["expected"] == 2:
+            if case.get("layout_block"):
                 expect(policy.get("n_blocking_issues", 0) > 0 and any(
                     "strict layout policy" in error for error in verdict.get("errors", [])),
                     f"{case['name']}: completed layout issue did not block clearly")
+            if case["name"] == "completed_summary_mismatch_blocked":
+                expect(any("contradicts actual" in error for error in verdict.get("errors", [])),
+                       "a contradictory declared summary was not blocked")
+            if case["name"] == "completed_failed_actual_blocked":
+                expect(any("contradicts failed/invalid" in error
+                           for error in verdict.get("errors", [])),
+                       "completed did not follow the failed actual report")
+            if case["name"] in ("completed_missing_summary_allowed",
+                                "completed_absent_checks_allowed"):
+                expect(verdict.get("derived_checks", {}).get("layout", {}).get("status") ==
+                       report["status"] and verdict.get("deliverable") is True,
+                       f"{case['name']}: actual report was not derived/accepted")
+            if case["name"] == "long_label_completed_allowed":
+                expect(policy.get("n_issues") == 0 and verdict.get("deliverable") is True,
+                       "length-only warning blocked a completed delivery")
             if case["name"] == "partial_with_limits_allowed":
                 expect(policy.get("n_issues", 0) > 0 and
                        policy.get("n_blocking_issues") == 0,
@@ -393,7 +491,7 @@ def run_self_test():
             print(f"SELF-TEST FAIL: {failure}", file=sys.stderr)
         print(f"SELF-TEST FAIL: {len(failures)} assertion(s) failed", file=sys.stderr)
         return 1
-    print("SELF-TEST PASS: 4 CLI scenarios and legacy classification matrix")
+    print(f"SELF-TEST PASS: {len(cases)} CLI scenarios and legacy classification matrix")
     return 0
 
 
@@ -475,6 +573,7 @@ def main():
         checks = {}
 
     reports_used = {}
+    derived_checks = {}
     # Delivery-level defects ALWAYS forbid "completed". --strict-layout is also
     # available on builders for early exit; here it only marks the verdict metadata.
     delivery_policy = {"enabled": True, "strict_cli": args.strict_layout,
@@ -503,11 +602,12 @@ def main():
             if other and os.path.abspath(other) != os.path.abspath(path):
                 if load_json(other) != actual:
                     errors.append(f"{spec['file']} output copy differs from actual report {path}")
+            expected = report_summary(spec, actual)
+            derived_checks[name] = expected
             if claimed is not None:
-                check_report_consistency(name, claimed, actual,
-                                         report_summary(spec, actual), errors)
-            else:
-                errors.append(f"actual {name} report exists at {path} but checks.{name} is absent")
+                check_report_consistency(name, claimed, actual, expected, errors)
+            # An absent/incomplete checks entry is repaired by derivation, not by
+            # trusting the agent: the actual report remains authoritative below.
             if status == "completed" and not report_allows_completed(spec, actual):
                 errors.append(f"status 'completed' contradicts failed/invalid {name} report {path}")
             if delivery_policy is not None:
@@ -526,7 +626,7 @@ def main():
             if claimed is not None:
                 errors.append(f"checks.{name} present but actual report not found")
             elif status == "completed" and spec.get("required", True):
-                errors.append(f"status 'completed' requires actual {spec['file']} and checks.{name}")
+                errors.append(f"status 'completed' requires actual {spec['file']}")
 
     if status == "completed":
         for name, claimed in checks.items():
@@ -587,7 +687,7 @@ def main():
     verdict = {"result": args.result, "case": args.case, "config": args.config,
                "status": status, "n_errors": len(errors), "n_warnings": len(warnings),
                "errors": errors, "warnings": warnings, "reports_used": reports_used,
-               "deliverable": not errors}
+               "derived_checks": derived_checks, "deliverable": not errors}
     if delivery_policy is not None:
         verdict["delivery_policy"] = delivery_policy
     if args.report:

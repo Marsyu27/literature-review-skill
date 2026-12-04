@@ -658,8 +658,8 @@ def main():
             label = panel.get(label_name, "")
             if len(str(label)) > 40:
                 mapping["warnings"].append(
-                    f"text_overflow: panel {panel.get('label', '?')}.{label_name} "
-                    f"exceeds 40 characters; check exported clipping and shorten or wrap it")
+                    f"long_labels: panel {panel.get('label', '?')}.{label_name} "
+                    f"exceeds 40 characters; inspect the exported result and shorten or wrap if needed")
         if kind != "heatmap" and (panel.get("series") or kind in ("bar", "grouped_bar")) and pm["series"]:
             ax.legend(frameon=False, fontsize=style.get("legend_fontsize", 7))
         if panel.get("n_note"):
@@ -676,8 +676,8 @@ def main():
     if figspec.get("title"):
         fig.suptitle(figspec["title"], fontsize=10)
         if len(str(figspec["title"])) > 40:
-            warnings.append("text_overflow: figure.title exceeds 40 characters; "
-                            "check exported clipping and shorten or wrap it")
+            warnings.append("long_labels: figure.title exceeds 40 characters; "
+                            "inspect the exported result and shorten or wrap if needed")
     fig.tight_layout()
     check_text_canvas(fig, warnings)
 

@@ -59,7 +59,8 @@ office-renderer、font-discovery。脚本仅依赖 Python 3 标准库；渲染�
 ### 阶段 0：读输入、定契约
 读 `/input/case.json`：记录 `case_id`、output_contract 全部字段、图型（装置/流程/技术路线/编辑）、
 导出参数。**先交最小完整链路，再迭代**（预算 64 请求/900 秒）。
-立即用 `workflow_checkpoint.py` 建立 partial 脚手架（`--stage minimal`）；后续装置图、报告、预览生成后逐个 `--file` 追加。
+立即运行 `workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint"` 建立 partial 脚手架；
+中间不重复调用，主产物、报告和预览齐备后在交付阶段统一登记一次。
 
 ### 阶段 1：结构化台账 + 校验
 ```bash
@@ -127,8 +128,13 @@ pdftoppm -png -r 150 -singlefile /app/output/route.pdf /app/output/preview_route
 
 ### 阶段 7：交付 result.json
 含 `case_id` 与 output_contract **全部原始字段**；模板见 references/result-contract.md。
-交付前必须运行 `python3 /skills/weekly-skill/scripts/result_check.py --case /input/case.json --result /app/output/result.json --work-dir /app/work --report /app/output/result_check.json`，
-非零退出码阻止交付；报告族由 `references/result-check-config.json` 配置为 ledger/export。
+主产物完成后统一登记一次：
+`python3 /skills/weekly-skill/scripts/workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage enhanced --report /app/work/checkpoint_registered.json`。
+`enhanced` 自动登记 output 下实际产物；work 中额外交付文件在同一命令以 `--file` 补充。
+最后只运行 `python3 /skills/weekly-skill/scripts/make_result.py --case /input/case.json --output-dir /app/output --work-dir /app/work --status completed --source paper.pdf`。
+该命令继承登记内容、派生 `checks` 并自动运行一次 `result_check.py`，非零退出码阻止交付，无需再单独调用门禁。
+语义字段用 `--set FIELD=JSON` 补充，证据不足时改 `partial --limits "..."`；报告族由 `references/result-check-config.json` 配置为 ledger/export。
+缺失摘要字段不阻断，声明与真实报告矛盾仍阻断。
 构建与导出支持 `--strict-layout`；越界、缺字形、文本裁切、图例不一致和重叠进入 delivery_errors，
 严格模式 exit 2，result_check 始终禁止其标 completed；普通美学建议仍为 warning。
 SVG ID 使用稳定 sha256；构建指纹覆盖 spec/ledger、样式/布局、字体、数据/图片原始字节、构建器和

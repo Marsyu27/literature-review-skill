@@ -11,6 +11,9 @@ Behavior:
     output_contract fields with structurally safe defaults only:
     status="partial", limits text, files={}, checks={}, list-like fields [],
     everything else null. A scaffold is never marked "completed".
+  * At enhanced/final stage, existing regular files under output_dir are discovered
+    and registered together (result.json, old result_check.json and the checkpoint
+    report are excluded). Use --file only for additional work-dir artifacts.
   * Each existing --file PATH is copied into output_dir, preserving its path
     relative to --work-dir when possible (otherwise just its basename); missing
     files are recorded as warnings and are never fabricated.
@@ -45,7 +48,7 @@ DICT_LIKE_FIELDS = {"files", "checks", "metadata", "provenance", "layout",
 LIST_LIKE_FIELDS = {"sources", "figures", "slides", "pages", "sections", "items",
                     "entries", "rows", "data", "references", "assets", "notes",
                     "warnings", "errors", "steps", "columns", "highlights",
-                    "limitations", "uncertainties", "citations", "keywords",
+                    "limitations", "uncertainty", "uncertainties", "citations", "keywords",
                     "tags", "images", "tables", "attachments", "deliverables"}
 
 
@@ -140,7 +143,10 @@ def copy_into_output(source, work_dir, output_dir):
     rel = rel.replace(os.sep, "/")
     dest = os.path.join(output_dir, *rel.split("/"))
     os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
-    shutil.copy2(abs_source, dest)
+    # Registration accepts files already in /app/output as well as /app/work.
+    # Copying a file onto itself is not an error and must not drop its entry.
+    if os.path.abspath(dest) != abs_source:
+        shutil.copy2(abs_source, dest)
     return rel, dest
 
 
@@ -161,7 +167,8 @@ def merge_file_entry(files, key, rel):
 def run_checkpoint(args):
     report = {"stage": args.stage, "case": args.case, "work_dir": args.work_dir,
               "output_dir": args.output_dir, "force": bool(args.force),
-              "copied_files": [], "missing_files": [], "result_created": False,
+              "copied_files": [], "missing_files": [], "output_files_discovered": [],
+              "result_created": False,
               "result_updated": False, "required_fields": [],
               "warnings": [], "errors": []}
 
@@ -219,9 +226,31 @@ def run_checkpoint(args):
         return finish(2)
     result_path = os.path.join(args.output_dir, "result.json")
 
-    # 1. Copy the declared files first; missing ones warn, never fabricated.
+    # 1. Enhanced/final registration discovers the actual output directory once;
+    # explicit --file entries add work-dir artifacts. Minimal initialization does
+    # not scan or repeatedly require file-by-file checkpoint calls.
+    declared_files = list(args.file or [])
+    if args.stage in ("enhanced", "final"):
+        excluded = {os.path.abspath(result_path), os.path.abspath(args.report),
+                    os.path.abspath(os.path.join(args.output_dir, "result_check.json"))}
+        for root, dirs, names in os.walk(args.output_dir):
+            dirs.sort(), names.sort()
+            for name in names:
+                path = os.path.join(root, name)
+                if os.path.abspath(path) in excluded:
+                    continue
+                declared_files.append(path)
+                report["output_files_discovered"].append(
+                    os.path.relpath(path, args.output_dir).replace(os.sep, "/"))
+    seen_sources = set()
+    unique_files = []
+    for path in declared_files:
+        absolute = os.path.abspath(path)
+        if absolute not in seen_sources:
+            seen_sources.add(absolute)
+            unique_files.append(path)
     copied = []
-    for declared in args.file or []:
+    for declared in unique_files:
         if os.path.isfile(declared):
             try:
                 rel, dest = copy_into_output(declared, args.work_dir, args.output_dir)
@@ -420,10 +449,37 @@ def run_self_test():
                and any("case_id mismatch" in e for e in report.get("errors", [])),
                f"t5 bad case_id fails with exit 2 (got {proc.returncode})")
 
+        # 6. Unified enhanced registration accepts files already in output and
+        # registers several artifacts in one invocation without self-copy errors.
+        case_dir = os.path.join(temp, "t6")
+        make_case(case_dir)
+        os.makedirs(os.path.join(case_dir, "out"), exist_ok=True)
+        first = os.path.join(case_dir, "out", "deck.pptx")
+        preview = os.path.join(case_dir, "out", "preview.svg")
+        second = os.path.join(case_dir, "work", "deck_report.json")
+        write_json(first, {"not": "a real pptx; synthetic test marker"})
+        write_json(preview, {"synthetic": "preview test marker"})
+        write_json(second, {"status": "ok", "checks": []})
+        proc = subprocess.run(
+            [sys.executable, script, "--case", os.path.join(case_dir, "case.json"),
+             "--work-dir", os.path.join(case_dir, "work"),
+             "--output-dir", os.path.join(case_dir, "out"), "--stage", "enhanced",
+             "--report", os.path.join(case_dir, "checkpoint_report.json"),
+             "--file", second], text=True, capture_output=True, check=False)
+        result = load_json(os.path.join(case_dir, "out", "result.json"))
+        report = load_json(os.path.join(case_dir, "checkpoint_report.json"))
+        expect(proc.returncode == 0 and len(report.get("copied_files", [])) == 3
+               and set(report.get("output_files_discovered", [])) == {"deck.pptx", "preview.svg"}
+               and not report.get("missing_files")
+               and result.get("files", {}).get("deck.pptx") == "deck.pptx"
+               and result.get("files", {}).get("preview.svg") == "preview.svg"
+               and result.get("files", {}).get("deck_report.json") == "deck_report.json",
+               "t6 one enhanced call auto-registers output plus work files without self-copy errors")
+
     if failures:
         print(f"SELF-TEST FAIL: {len(failures)} assertion(s) failed", file=sys.stderr)
         return 1
-    print("SELF-TEST PASS: all 5 synthetic checkpoint scenarios")
+    print("SELF-TEST PASS: all 6 synthetic checkpoint scenarios")
     return 0
 
 
@@ -436,7 +492,7 @@ def main():
     ap.add_argument("--stage", choices=VALID_STAGES)
     ap.add_argument("--report", help="checkpoint_report.json path")
     ap.add_argument("--file", action="append", default=[],
-                    help="artifact to copy into the output dir (repeatable)")
+                    help="additional work-dir artifact; enhanced/final also scan output-dir")
     ap.add_argument("--limits", default=None, help="honest limits/notes text")
     ap.add_argument("--force", action="store_true",
                     help="rebuild the scaffold (still never downgrades completed)")

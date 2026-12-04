@@ -38,6 +38,24 @@
 }
 ```
 
+## 三次交付调用
+
+开始时用 `workflow_checkpoint.py --stage minimal` 建立一次 partial 脚手架。主产物完成后统一登记，再组装并终检：
+
+```bash
+python3 /skills/weekly-skill/scripts/workflow_checkpoint.py \
+  --case /input/case.json --work-dir /app/work --output-dir /app/output \
+  --stage enhanced --report /app/work/checkpoint_registered.json
+python3 /skills/weekly-skill/scripts/make_result.py \
+  --case /input/case.json --output-dir /app/output --work-dir /app/work \
+  --status completed --source paper.pdf
+```
+
+`enhanced` 自动登记 output 下实际产物；work 中额外交付文件在同一登记命令以 `--file` 补充。
+最后一次调用自动继承登记内容与语义字段、派生 checks，并运行一次 `result_check.py`，无需再单独调用门禁。
+其他契约字段用 `--set FIELD=JSON`。缺失摘要键不阻断；声明矛盾、必需报告缺失或失败仍 exit 2。
+证据不足时改 `partial/failed` 并填写 `--limits`。
+
 ## 状态判定
 
 | status | 条件 |

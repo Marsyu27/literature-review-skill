@@ -321,8 +321,8 @@ def main():
     for label_name, label in (("x_label", x_label), ("y_label", y_label),
                               ("title", spec.get("title", ""))):
         if len(str(label)) > 40:
-            warnings.append(f"text_overflow: {label_name} exceeds 40 characters; "
-                            f"check exported clipping and shorten or wrap the label")
+            warnings.append(f"long_labels: {label_name} exceeds 40 characters; "
+                            f"inspect the exported result and shorten or wrap if needed")
 
     if chart in ("bar", "grouped_bar"):
         n_g, n_s = len(cats), len(series_names)

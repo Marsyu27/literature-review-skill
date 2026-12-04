@@ -56,7 +56,8 @@ office-renderer、font-discovery。脚本仅依赖 Python 3 标准库；渲染�
 ### 阶段 0：读输入、定契约
 读 `/input/case.json`：记录 `case_id`、output_contract 全部字段、目标画布/导出参数。
 用 pdf-text-tool 抽取材料。**先交最小完整链路（四角色面板 + 一个数据编码 + 导出），再迭代**。
-立即用 `workflow_checkpoint.py --stage minimal` 建立 partial 脚手架；后续 GA 源文件、报告和预览生成后逐个 `--file` 追加。
+立即运行 `workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint"` 建立 partial 脚手架；
+中间不重复调用，主产物、报告和预览齐备后在交付阶段统一登记一次。
 
 ### 阶段 1：storyline 台账 + 校验
 ```bash
@@ -120,10 +121,14 @@ LibreOffice → pdftoppm；全部不可用时如实记录 export_failed 并保�
 提供前后 SVG 时逐 XML 图元核验。未声明修改、增删或不支持操作 exit 2；edit_report 失败不得标 completed。
 
 ### 阶段 7：交付 result.json
-含 `case_id` 与 output_contract **全部原始字段**；模板见 references/result-contract.md；
-`checks` 增加 `fingerprint`（两次运行一致性的证据）。
-交付前必须运行 `python3 /skills/weekly-skill/scripts/result_check.py --case /input/case.json --result /app/output/result.json --work-dir /app/work --report /app/output/result_check.json`，
-非零退出码阻止交付；报告族由 `references/result-check-config.json` 配置为 ledger/export。
+含 `case_id` 与 output_contract **全部原始字段**；模板见 references/result-contract.md。
+主产物完成后统一登记一次：
+`python3 /skills/weekly-skill/scripts/workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage enhanced --report /app/work/checkpoint_registered.json`。
+`enhanced` 自动登记 output 下实际产物；work 中额外交付文件在同一命令以 `--file` 补充。
+最后只运行 `python3 /skills/weekly-skill/scripts/make_result.py --case /input/case.json --output-dir /app/output --work-dir /app/work --status completed --source paper.pdf`。
+该命令继承登记内容、派生 `checks` 并自动运行一次 `result_check.py`，非零退出码阻止交付，无需再单独调用门禁。
+语义字段用 `--set FIELD=JSON` 补充，证据不足时改 `partial --limits "..."`；报告族由 `references/result-check-config.json` 配置为 ledger/export。
+缺失摘要字段不阻断，声明与真实报告矛盾仍阻断。
 构建与导出支持 `--strict-layout`；越界、缺字形、文本裁切、图例不一致和重叠进入 delivery_errors，
 严格模式 exit 2，result_check 始终禁止其标 completed；普通美学建议仍为 warning。
 SVG ID 使用稳定 sha256；构建指纹覆盖 spec/ledger、样式/布局、字体、数据/图片原始字节、构建器和

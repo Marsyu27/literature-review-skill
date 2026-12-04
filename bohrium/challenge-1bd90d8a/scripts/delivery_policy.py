@@ -42,7 +42,6 @@ _CODE_ALIASES = {
     "label_clipping": "text_clipping",
     "label_clipped": "text_clipping",
     "label_overflow": "text_overflow",
-    "label_length": "text_overflow",
     "legend_mismatch": "legend_missing",
     "legend_series_mismatch": "legend_missing",
     "legend_series_match": "legend_missing",
@@ -83,7 +82,9 @@ def classify_issue(text):
     """Return a delivery-blocking code, or None for an advisory/non-issue.
 
     ``text`` may be a warning string or a check dictionary.  Passing checks are
-    ignored even when their details mention the defect they ruled out.
+    ignored even when their details mention the defect they ruled out.  Length-only
+    diagnostics (``long_labels``/``label_length``) remain advisory because they do
+    not establish clipping or overflow.
     """
     if isinstance(text, dict):
         status = _normalise(text.get("status", ""))
@@ -133,12 +134,14 @@ def classify_issue(text):
                  r"legend_(?:edge_kinds|swatches|entries?)_not_used)", normalised):
         return "legend_redundant"
 
-    if re.search(r"(?:text|label|caption|title)_[a-z0-9_]*"
-                 r"(?:clipped|clipping|clip_risk)", normalised):
+    length_only = bool(re.search(r"long_labels|label_length", normalised)) and not re.search(
+        r"text_clipping|text_overflow|label_clipp|label_overflow", normalised)
+    if not length_only and re.search(r"(?:text|label|caption|title)_[a-z0-9_]*"
+                                     r"(?:clipped|clipping|clip_risk)", normalised):
         return "text_clipping"
-    if (re.search(r"(?:text|label|caption|title)_[a-z0-9_]*overflow", normalised)
-            or re.search(r"overflow_[a-z0-9_]*(?:text|label|caption|title)", normalised)
-            or re.search(r"(?:^|_)(?:long_labels|label_length)(?:_|$)", normalised)):
+    if not length_only and (
+            re.search(r"(?:text|label|caption|title)_[a-z0-9_]*overflow", normalised)
+            or re.search(r"overflow_[a-z0-9_]*(?:text|label|caption|title)", normalised)):
         return "text_overflow"
 
     # Input-only diagnostics whose automatic repair is subsequently applied are

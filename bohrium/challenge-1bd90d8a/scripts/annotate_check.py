@@ -178,7 +178,8 @@ def main():
              "install a CJK font or switch labels to English and record the choice"}.get(str(avail),
              "fc-list unavailable; manually confirm a CJK font before export"))
 
-    # 8. label length overflow heuristic
+    # 8. Label length is advisory only. Length alone is not clipping evidence;
+    # delivery_policy deliberately does not map label_length/long_labels to overflow.
     long_lbl = []
     for panel in panels:
         for k in ("x_label", "y_label", "title"):

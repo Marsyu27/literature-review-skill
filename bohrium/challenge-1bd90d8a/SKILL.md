@@ -58,7 +58,7 @@ Python 3 标准库与 matplotlib；渲染器运行时自动探测。
 读 `/input/case.json`：记录 `case_id`、output_contract 全部字段、要求的图型/面板数/导出参数
 （格式、尺寸、分辨率、色彩、是否多面板）。**先交最小完整链路，再迭代**（预算 64 请求/900 秒）。
 立即运行 `workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint"` 建立 partial 脚手架；
-之后每生成主产物用 `--file` 追加，最终由 result_check 决定是否 completed。
+中间不重复调用。主产物、报告和预览齐备后，在交付阶段用 `--stage enhanced` 统一登记一次。
 
 ### 阶段 1：源数据剖析与字段登记
 ```bash
@@ -135,9 +135,14 @@ data_map.json）；编辑任务另写 `changes.json`（修改前后、依据、�
 ### 阶段 7：交付 result.json
 `/app/output/result.json` 含 `case_id` 与 output_contract **全部原始字段**；模板见
 references/result-contract.md：`status`（completed/partial/failed）+ `limits`、`files`、`sources`
-（含数据版本）、`uncertainty`、`checks`（来自真实报告文件，不手写伪造成绩）。
-组装后必须运行交付门禁，非零退出码阻止交付：
-`python3 /skills/weekly-skill/scripts/result_check.py --case /input/case.json --result /app/output/result.json --work-dir /app/work --report /app/output/result_check.json`。
+（含数据版本）、`uncertainty`；`checks` 由脚本从真实报告派生，不手工转录。
+主产物完成后统一登记一次；`enhanced` 自动登记 `/app/output` 下实际产物，work 中额外交付文件在同一命令以 `--file` 补充：
+`python3 /skills/weekly-skill/scripts/workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage enhanced --report /app/work/checkpoint_registered.json`。
+最后只运行一次合并终检：
+`python3 /skills/weekly-skill/scripts/make_result.py --case /input/case.json --output-dir /app/output --work-dir /app/work --status completed --source table1.csv`。
+该命令自动继承登记的 result.json、派生 `checks`，写出最终结果并运行一次 `result_check.py`，报告写 `/app/output/result_check.json`；
+非零退出码阻止交付，无需再单独运行门禁。其他语义字段用 `--set FIELD=JSON` 补充，证据不足时改 `--status partial --limits "..."`。
+缺失摘要字段会从真实报告补全；声明与报告矛盾、真实必需报告缺失或失败仍阻断。
 本题报告族由 `references/result-check-config.json` 配置为 annotation/export。
 构建/标注/导出脚本支持 `--strict-layout`；越界、缺字形、文本裁切、图例不一致和重叠写入
 `delivery_errors`，严格模式 exit 2，result_check 始终禁止其标 completed；普通美学建议仍为 warning。

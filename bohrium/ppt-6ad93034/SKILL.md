@@ -56,8 +56,8 @@ LibreOffice 用于真实渲染；模板仅支持单母版/单主题/标准16:9/�
 
 1. **读输入定契约**：受众/时长/页数上限/模板要求；pdf-text-tool 抽全文；pdfimages/pdf-render-tool
    提取论文图表，按 `fig2_p4.png`（编号+页码）命名存入 assets/，防张冠李戴。随后立即运行
-   `workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint"`，
-   首版 deck、changes、预览生成后逐个 `--file` 追加，先保底再增强。
+   `workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint"`。
+   中间不重复调用；首版 deck、报告和预览齐备后在交付阶段统一登记一次。
 2. **页级台账**：按 references/deck-structure.md 规划页序（每页角色与主张），写
    `ppt_ledger.v1.json`（schema 见 references/spec-schema.md），校验：
    `python3 /skills/weekly-skill/scripts/ppt_ledger.py validate --ledger ppt_ledger.v1.json --assets assets/ --report ledger_report.json`
@@ -74,9 +74,13 @@ LibreOffice 用于真实渲染；模板仅支持单母版/单主题/标准16:9/�
 4. **渲染检查**：`python3 /skills/weekly-skill/scripts/deck_check.py --pptx deck.v1.pptx --ledger ppt_ledger.v1.json --out-prefix deck.v1 --report deck_report.json`
    结构校验 + LibreOffice 真实转 PDF + 逐页 PNG 预览；逐页核版。渲染使用全新临时目录并原子发布，
    PPTX/PDF/PNG 页数必须一致、页码连续、默认全量渲染；旧产物不计入，本次失败即 render_failed。
-5. **交付门禁**：组装 result.json 后运行
-   `python3 /skills/weekly-skill/scripts/result_check.py --case /input/case.json --result /app/output/result.json --work-dir /app/work --report /app/output/result_check.json`；
-   非零退出码阻止交付。报告族 ledger/build/deck 由 references/result-check-config.json 配置。
+5. **统一登记与终检**：主产物完成后运行一次
+   `python3 /skills/weekly-skill/scripts/workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage enhanced --report /app/work/checkpoint_registered.json`。
+   `enhanced` 自动登记 output 下实际产物；work 中额外交付文件在同一命令以 `--file` 补充。最后只运行
+   `python3 /skills/weekly-skill/scripts/make_result.py --case /input/case.json --output-dir /app/output --work-dir /app/work --status completed --source paper.pdf`。
+   该命令继承登记内容、派生 `checks` 并自动运行一次 `result_check.py`，非零退出码阻止交付，无需再单独调用门禁。
+   语义字段用 `--set FIELD=JSON` 补充，证据不足时改 `partial --limits "..."`；报告族配置见 references/result-check-config.json。
+   缺失摘要字段不阻断，声明与真实报告矛盾仍阻断。
    构建与 deck 检查支持 `--strict-layout`；越界、缺字形、文本裁切、图例不一致和重叠进入 delivery_errors，
    严格模式 exit 2，result_check 始终禁止其标 completed；普通美学建议仍为 warning。
    构建指纹覆盖 ledger、样式/布局、字体、源数据/图片、模板原始字节、构建器及渲染器版本；

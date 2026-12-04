@@ -58,7 +58,8 @@ LibreOffice 用于真实渲染；模板仅支持单母版/单主题/标准16:9/�
 ### 阶段 0：读输入、定目标与听众
 读 case.json：报告目标、受众、时长、页数上限、模板要求。抽取论文全文与图表
 （pdfimages/pdf-render-tool，按 `fig2_p4.png` 命名）。**先交最小完整 deck，再迭代**。
-立即用 `workflow_checkpoint.py --stage minimal` 建立 partial 脚手架；talk ledger、deck、报告生成后逐个 `--file` 追加。
+立即运行 `workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage minimal --report /app/work/checkpoint_minimal.json --limits "initial checkpoint"` 建立 partial 脚手架；
+中间不重复调用，主产物、报告和预览齐备后在交付阶段统一登记一次。
 
 ### 阶段 1：内容组织台账
 按 references/talk-design.md 与 audience-profiles.md 写 `/app/work/talk_ledger.json`
@@ -136,8 +137,13 @@ PPTX/PDF/PNG 页数一致且连续，默认全量渲染，旧文件不得计为�
 
 ### 阶段 7：交付 result.json
 含 `case_id` 与 output_contract **全部原始字段**；模板见 references/result-contract.md。
-交付前必须运行 `python3 /skills/weekly-skill/scripts/result_check.py --case /input/case.json --result /app/output/result.json --work-dir /app/work --report /app/output/result_check.json`，
-非零退出码阻止交付；报告族为 talk ledger/build/deck，配置见 references/result-check-config.json。
+主产物完成后统一登记一次：
+`python3 /skills/weekly-skill/scripts/workflow_checkpoint.py --case /input/case.json --work-dir /app/work --output-dir /app/output --stage enhanced --report /app/work/checkpoint_registered.json`。
+`enhanced` 自动登记 output 下实际产物；work 中额外交付文件在同一命令以 `--file` 补充。
+最后只运行 `python3 /skills/weekly-skill/scripts/make_result.py --case /input/case.json --output-dir /app/output --work-dir /app/work --status completed --source paper.pdf`。
+该命令继承登记内容、派生 `checks` 并自动运行一次 `result_check.py`，非零退出码阻止交付，无需再单独调用门禁。
+语义字段用 `--set FIELD=JSON` 补充，证据不足时改 `partial --limits "..."`；报告族配置见 references/result-check-config.json。
+缺失摘要字段不阻断，声明与真实报告矛盾仍阻断。
 构建与 deck 检查支持 `--strict-layout`；越界、缺字形、文本裁切、图例不一致和重叠进入 delivery_errors，
 严格模式 exit 2，result_check 始终禁止其标 completed；普通美学建议仍为 warning。
 构建指纹覆盖 ledger、样式/布局、字体、源数据/图片、模板原始字节、构建器及渲染器版本；
